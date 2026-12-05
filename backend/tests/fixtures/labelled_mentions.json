@@ -1,0 +1,252 @@
+[
+ {
+  "text": "This talk finally made git click for me",
+  "source": "hackernews",
+  "label": "for"
+ },
+ {
+  "text": "Highly recommend Corey Schafer's playlist, best Python series on YouTube",
+  "source": "websearch",
+  "label": "for"
+ },
+ {
+  "text": "[Best JS videos?] This one is great: Learn JavaScript - Full Course",
+  "source": "discourse",
+  "label": "for"
+ },
+ {
+  "text": "Use git reset HEAD~. Great walkthrough: video",
+  "source": "stackexchange",
+  "label": "for"
+ },
+ {
+  "text": "[Python] Automate with Python - Full course for Beginners - FreeCodeCamp",
+  "source": "awesome_lists",
+  "label": "for"
+ },
+ {
+  "text": "Start with this course, it is the clearest I found",
+  "source": "devto",
+  "label": "for"
+ },
+ {
+  "text": "3Blue1Brown's Essence of Linear Algebra is a must-watch",
+  "source": "hackernews",
+  "label": "for"
+ },
+ {
+  "text": "This video helped me pass my exam",
+  "source": "discourse",
+  "label": "for"
+ },
+ {
+  "text": "Fireship explains it perfectly in 100 seconds",
+  "source": "websearch",
+  "label": "for"
+ },
+ {
+  "text": "Check out this talk by Rich Hickey, it's a gem",
+  "source": "hackernews",
+  "label": "for"
+ },
+ {
+  "text": "Brilliant explanation of how React hooks work under the hood",
+  "source": "devto",
+  "label": "for"
+ },
+ {
+  "text": "Life saver. I was stuck on merge conflicts for hours",
+  "source": "stackexchange",
+  "label": "for"
+ },
+ {
+  "text": "My favourite sourdough video, the bread came out perfect",
+  "source": "websearch",
+  "label": "for"
+ },
+ {
+  "text": "Justin Guitar's beginner course is the best one out there",
+  "source": "websearch",
+  "label": "for"
+ },
+ {
+  "text": "I recommend the MIT OCW lectures by Gilbert Strang",
+  "source": "stackexchange",
+  "label": "for"
+ },
+ {
+  "text": "Really clear intro to SQL joins with diagrams",
+  "source": "devto",
+  "label": "for"
+ },
+ {
+  "text": "Loved this, well explained and short",
+  "source": "discourse",
+  "label": "for"
+ },
+ {
+  "text": "Watch this before you start with Docker compose",
+  "source": "hackernews",
+  "label": "for"
+ },
+ {
+  "text": "Andrej Karpathy's videos are gold",
+  "source": "hackernews",
+  "label": "for"
+ },
+ {
+  "text": "Super useful playlist for learning Figma basics",
+  "source": "websearch",
+  "label": "for"
+ },
+ {
+  "text": "This tutorial is outdated, the API changed in v5",
+  "source": "stackexchange",
+  "label": "against"
+ },
+ {
+  "text": "Doesn't work in Python 3.12 anymore, distutils was removed",
+  "source": "stackexchange",
+  "label": "against"
+ },
+ {
+  "text": "Avoid this one, it teaches bad practices",
+  "source": "discourse",
+  "label": "against"
+ },
+ {
+  "text": "Waste of time, 40 minutes of intro and no code",
+  "source": "websearch",
+  "label": "against"
+ },
+ {
+  "text": "The video is misleading, that's not how async works",
+  "source": "hackernews",
+  "label": "against"
+ },
+ {
+  "text": "Clickbait title, nothing new",
+  "source": "hackernews",
+  "label": "against"
+ },
+ {
+  "text": "Wouldn't recommend it, the audio is terrible",
+  "source": "discourse",
+  "label": "against"
+ },
+ {
+  "text": "It's not that great honestly, skip it",
+  "source": "websearch",
+  "label": "against"
+ },
+ {
+  "text": "This uses class components which are deprecated now",
+  "source": "devto",
+  "label": "against"
+ },
+ {
+  "text": "The method shown no longer works since the update",
+  "source": "stackexchange",
+  "label": "against"
+ },
+ {
+  "text": "Out of date: compose v1 syntax",
+  "source": "stackexchange",
+  "label": "against"
+ },
+ {
+  "text": "He is wrong about how rebase works, don't watch",
+  "source": "hackernews",
+  "label": "against"
+ },
+ {
+  "text": "I made a video explaining this: link",
+  "source": "stackexchange",
+  "label": "none"
+ },
+ {
+  "text": "Shameless plug, my channel covers this",
+  "source": "discourse",
+  "label": "none"
+ },
+ {
+  "text": "I just released a course on Docker, subscribe to my channel",
+  "source": "devto",
+  "label": "none"
+ },
+ {
+  "text": "Here's my video on the topic, hope it helps",
+  "source": "hackernews",
+  "label": "none"
+ },
+ {
+  "text": "I recorded a quick tutorial for this: link",
+  "source": "stackexchange",
+  "label": "none"
+ },
+ {
+  "text": "Related video: link",
+  "source": "hackernews",
+  "label": "none"
+ },
+ {
+  "text": "Someone posted this earlier: link",
+  "source": "hackernews",
+  "label": "none"
+ },
+ {
+  "text": "There is a talk about this from PyCon 2019",
+  "source": "hackernews",
+  "label": "none"
+ },
+ {
+  "text": "The speaker works at Google",
+  "source": "hackernews",
+  "label": "none"
+ },
+ {
+  "text": "Video of the presentation: link",
+  "source": "hackernews",
+  "label": "none"
+ },
+ {
+  "text": "See also the follow-up episode",
+  "source": "discourse",
+  "label": "none"
+ },
+ {
+  "text": "Demo video: link Website: link",
+  "source": "hackernews",
+  "label": "none"
+ },
+ {
+  "text": "Here is the conference recording",
+  "source": "hackernews",
+  "label": "none"
+ },
+ {
+  "text": "The second part covers testing",
+  "source": "devto",
+  "label": "none"
+ },
+ {
+  "text": "Posted on r/learnpython yesterday",
+  "source": "websearch",
+  "label": "none"
+ },
+ {
+  "text": "Is this video still relevant?",
+  "source": "discourse",
+  "label": "none"
+ },
+ {
+  "text": "Same question as above",
+  "source": "stackexchange",
+  "label": "none"
+ },
+ {
+  "text": "Transcript is in the description",
+  "source": "hackernews",
+  "label": "none"
+ }
+]
