@@ -8,6 +8,13 @@ const list = document.getElementById("results");
 const template = document.getElementById("card");
 const note = document.getElementById("note");
 const empty = document.getElementById("empty");
+const levelBar = document.getElementById("levels");
+const LEVELS = ["beginner", "intermediate", "advanced"];
+// Levels only make sense for some topics ("learn guitar" yes, "fix a merge conflict" no),
+// so the chips appear only when enough results have a clear level.
+const MIN_CLEAR = 3;
+const MIN_CLEAR_SHARE = 0.4;
+let current = [];
 const SOURCE_NAMES = {
   hackernews: "Hacker News", stackexchange: "Stack Exchange", web: "Web search", websearch: "Web search",
   discourse: "Forums", awesome_lists: "Curated lists", devto: "DEV", youtube: "YouTube",
@@ -121,11 +128,40 @@ function showNote(sources) {
   note.textContent = `${parts.join(" ")} Search again in a minute to retry.`;
 }
 
+function render(results, level) {
+  const shown = level ? results.filter((r) => r.level === level) : results;
+  list.replaceChildren(...shown.map(card));
+}
+
+function showLevels(results) {
+  const clear = results.filter((r) => LEVELS.includes(r.level));
+  const present = LEVELS.filter((l) => clear.some((r) => r.level === l));
+  const useful = clear.length >= MIN_CLEAR && clear.length / results.length >= MIN_CLEAR_SHARE && present.length >= 1;
+  levelBar.hidden = !useful;
+  levelBar.replaceChildren();
+  if (!useful) return;
+  const options = [["", `All (${results.length})`], ...present.map((l) => [l, `${l[0].toUpperCase()}${l.slice(1)} (${clear.filter((r) => r.level === l).length})`])];
+  for (const [value, label] of options) {
+    const chip = document.createElement("button");
+    chip.type = "button";
+    chip.className = "chip";
+    chip.textContent = label;
+    chip.dataset.level = value;
+    chip.setAttribute("aria-pressed", String(value === ""));
+    chip.addEventListener("click", () => {
+      levelBar.querySelectorAll(".chip").forEach((c) => c.setAttribute("aria-pressed", String(c === chip)));
+      render(current, value);
+    });
+    levelBar.append(chip);
+  }
+}
+
 async function search(query, push = true) {
   button.disabled = true;
   list.replaceChildren();
   note.hidden = true;
   empty.hidden = true;
+  levelBar.hidden = true;
   const slow = setTimeout(() => setStatus("Asking Stack Exchange, Hacker News, forums and curated lists. This can take 20 seconds.", true), SLOW_MS);
   try {
     const response = await fetch(`/api/search?q=${encodeURIComponent(query)}`);
@@ -138,7 +174,9 @@ async function search(query, push = true) {
     setStatus(page.results.length ? `${page.results.length} videos${fixed}, best match first.` : `No videos found${fixed}.`);
     showNote(page.sources);
     empty.hidden = page.results.length > 0;
-    list.append(...page.results.map(card));
+    current = page.results;
+    showLevels(current);
+    render(current, "");
   } catch (error) {
     clearTimeout(slow);
     const offline = error instanceof TypeError; // fetch throws TypeError when the server can't be reached
