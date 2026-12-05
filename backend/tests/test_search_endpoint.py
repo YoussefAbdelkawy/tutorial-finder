@@ -180,3 +180,36 @@ def test_search_with_a_failed_source_is_not_reused(env):
     assert any(s.get("name") == "hackernews" and "skipped" in s for s in first["sources"])
     again = client.get("/api/search", params={"q": "undo git commit"}).json()
     assert again["cached"] is False and fake.calls == 2
+
+
+def test_claude_mode_labels_are_used(env):
+    from tests.test_claude_mode import fake
+
+    from app.main import get_claude_client
+
+    client, _, engine, settings = env
+    settings.ai_mode, settings.anthropic_api_key = "claude", "test-key"
+    # Claude says the "outdated" video is fine and the cats video is advanced.
+    answer = {"mentions": [{"id": i, "vote": "for"} for i in range(16)], "videos": [{"id": 2, "level": "advanced"}]}
+    claude = fake(answer=answer)
+    app.dependency_overrides[get_claude_client] = lambda: claude
+    body = client.get("/api/search", params={"q": "how to undo a git commit"}).json()
+    old = next(r for r in body["results"] if r["video_id"] == OLD)
+    assert old["warnings"] == [] and old["recommenders"] == 2
+    assert len(claude.messages.calls) == 1
+    with Session(engine) as s:
+        assert set(s.scalars(select(MentionScore.model))) == {"claude-haiku-5-5"}
+
+
+def test_claude_mode_off_uses_rules(env):
+    from tests.test_claude_mode import fake
+
+    from app.main import get_claude_client
+
+    client, _, engine, _ = env
+    claude = fake(answer={"mentions": [], "videos": []})
+    app.dependency_overrides[get_claude_client] = lambda: claude
+    client.get("/api/search", params={"q": "how to undo a git commit"})
+    assert claude.messages.calls == []
+    with Session(engine) as s:
+        assert set(s.scalars(select(MentionScore.model))) == {"rules-v1"}

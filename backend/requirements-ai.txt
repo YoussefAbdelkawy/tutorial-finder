@@ -1,0 +1,3 @@
+# Optional: only needed for AI_MODE=claude (Claude Haiku for votes and levels).
+# The app works without it, using the free rules.
+anthropic==2.17.0
