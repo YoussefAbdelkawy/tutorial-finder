@@ -31,6 +31,12 @@
     <div id="status" class="status" role="status" aria-live="polite"></div>
     <p id="note" class="note" hidden></p>
     <div id="levels" class="levels" role="group" aria-label="Show videos for level" hidden></div>
+    <fieldset id="filters" class="filters" hidden>
+      <legend>Only show videos that</legend>
+      <label><input type="checkbox" name="captions"> have captions written by a person</label>
+      <label><input type="checkbox" name="short"> are under 10 minutes</label>
+      <label><input type="checkbox" name="recent"> came out in the last 2 years</label>
+    </fieldset>
     <section id="empty" class="empty" hidden aria-labelledby="empty-title">
       <h2 id="empty-title">Not enough recommendations yet</h2>
       <p>No one on the sites we check has recommended a video for this yet. Try:</p>

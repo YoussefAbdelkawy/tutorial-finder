@@ -15,6 +15,17 @@ const LEVELS = ["beginner", "intermediate", "advanced"];
 const MIN_CLEAR = 3;
 const MIN_CLEAR_SHARE = 0.4;
 let current = [];
+let level = "";
+let fixedNote = ""; // e.g. ' for "python decorators"' when we corrected a typo
+const filterBox = document.getElementById("filters");
+const SHORT_S = 10 * 60;
+const RECENT_MS = 2 * 365.25 * 24 * 3600 * 1000;
+// Unknown values (no YouTube details yet) don't pass a filter: we can't promise them.
+const FILTERS = {
+  captions: (r) => r.has_captions === true,
+  short: (r) => !r.is_playlist && r.duration_s != null && r.duration_s < SHORT_S,
+  recent: (r) => r.published_at != null && Date.now() - new Date(r.published_at).getTime() < RECENT_MS,
+};
 const SOURCE_NAMES = {
   hackernews: "Hacker News", stackexchange: "Stack Exchange", web: "Web search", websearch: "Web search",
   discourse: "Forums", awesome_lists: "Curated lists", devto: "DEV", youtube: "YouTube",
@@ -128,10 +139,18 @@ function showNote(sources) {
   note.textContent = `${parts.join(" ")} Search again in a minute to retry.`;
 }
 
-function render(results, level) {
-  const shown = level ? results.filter((r) => r.level === level) : results;
+function render() {
+  const on = [...filterBox.querySelectorAll("input:checked")].map((box) => FILTERS[box.name]);
+  const shown = current.filter((r) => (!level || r.level === level) && on.every((test) => test(r)));
   list.replaceChildren(...shown.map(card));
+  if (current.length) {
+    setStatus(shown.length === current.length
+      ? `${current.length} videos${fixedNote}, best match first.`
+      : `Showing ${shown.length} of ${current.length} videos.${shown.length ? "" : " Turn off a filter to see more."}`);
+  }
 }
+
+filterBox.addEventListener("change", render);
 
 function showLevels(results) {
   const clear = results.filter((r) => LEVELS.includes(r.level));
@@ -150,7 +169,8 @@ function showLevels(results) {
     chip.setAttribute("aria-pressed", String(value === ""));
     chip.addEventListener("click", () => {
       levelBar.querySelectorAll(".chip").forEach((c) => c.setAttribute("aria-pressed", String(c === chip)));
-      render(current, value);
+      level = value;
+      render();
     });
     levelBar.append(chip);
   }
@@ -162,6 +182,8 @@ async function search(query, push = true) {
   note.hidden = true;
   empty.hidden = true;
   levelBar.hidden = true;
+  filterBox.hidden = true;
+  current = [];
   const slow = setTimeout(() => setStatus("Asking Stack Exchange, Hacker News, forums and curated lists. This can take 20 seconds.", true), SLOW_MS);
   try {
     const response = await fetch(`/api/search?q=${encodeURIComponent(query)}`);
@@ -175,8 +197,11 @@ async function search(query, push = true) {
     showNote(page.sources);
     empty.hidden = page.results.length > 0;
     current = page.results;
+    level = "";
+    fixedNote = fixed;
     showLevels(current);
-    render(current, "");
+    filterBox.hidden = !current.length;
+    render();
   } catch (error) {
     clearTimeout(slow);
     const offline = error instanceof TypeError; // fetch throws TypeError when the server can't be reached
