@@ -6,7 +6,7 @@ import pytest
 
 from app.config import Settings
 from app.sources.base import Tier
-from app.sources.websearch import WebSearchSource, tier_for
+from app.sources.websearch import WebSearchSource, query_variants, tier_for
 from app.topics import Topic
 
 TOPIC = Topic("python")
@@ -186,3 +186,13 @@ def test_one_failing_phrasing_does_not_stop_the_others():
             return await WebSearchSource(client, TAVILY).search("learn python", TOPIC)
 
     assert len(asyncio.run(go())) == 4
+
+
+def test_reddit_phrasing_names_the_topics_subreddit():
+    cooking = Topic("cooking", subreddits=("Breadit", "Cooking"))
+    assert query_variants("sourdough bread", cooking)[-1] == "sourdough bread youtube reddit r/Breadit"
+    assert len(query_variants("sourdough bread", cooking)) == 3  # same number of searches as before
+
+
+def test_topic_without_subreddits_keeps_the_plain_phrasing():
+    assert query_variants("learn python", Topic("python"))[-1] == "learn python youtube reddit"
