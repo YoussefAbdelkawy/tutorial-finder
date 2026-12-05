@@ -17,7 +17,7 @@ from app.cache import cached_fetch
 from app.sources.base import RawMention, Source, Tier
 from app.sources.text import html_to_text
 from app.topics import Topic
-from app.youtube_links import extract_video_links
+from app.youtube_links import extract_youtube_links, watch_url
 
 log = logging.getLogger(__name__)
 
@@ -68,7 +68,7 @@ class HackerNewsSource(Source):
     def _mentions_from_hit(self, hit: dict) -> list[RawMention]:
         # A story can link a video directly (its url) or in its text. A comment has comment_text.
         text = " ".join(filter(None, [hit.get("url"), hit.get("story_text"), hit.get("comment_text")]))
-        links = extract_video_links(text)
+        links = extract_youtube_links(text)
         if not links:
             return []
 
@@ -101,7 +101,7 @@ async def _main(query: str) -> None:
     async with httpx.AsyncClient() as client:
         mentions = await HackerNewsSource(client).search(query, load_topics().detect(query))
     for m in mentions:
-        print(f"https://youtu.be/{m.video_id}  {m.upvotes or '-':>5}  {m.url}  {m.text_snippet[:70]}")
+        print(f"{watch_url(m.video_id)}  {m.upvotes or '-':>5}  {m.url}  {m.text_snippet[:70]}")
     print(f"{len(mentions)} mentions")
 
 

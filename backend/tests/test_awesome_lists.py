@@ -56,9 +56,14 @@ def test_word_in_the_line_matches_outside_its_section():
     assert [m.video_id for m in run("django")] == ["e1IyzVyrLSU"]
 
 
-def test_playlists_and_other_sections_are_left_out():
+def test_playlists_count_and_other_sections_are_left_out():
     ids = [m.video_id for m in run("git merge conflict")]
-    assert ids == ["apGV9Kg7ics", "8JJ101D3knE"]  # the two playlist links are not single videos
+    assert ids == [
+        "apGV9Kg7ics",
+        "PLErOmyzRKOCoLfGDg91NbuGlRahF5mElq",  # a whole course (playlist)
+        "PLFBirL3MAv29Vy_L7MmV2QaZLvAadFPHR",
+        "8JJ101D3knE",
+    ]
     assert "5C_HPTJg5ek" not in ids  # Rust
 
 

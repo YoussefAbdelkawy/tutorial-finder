@@ -1,6 +1,6 @@
 import pytest
 
-from app.youtube_links import extract_video_ids, extract_video_links
+from app.youtube_links import extract_video_ids, extract_video_links, extract_youtube_links, is_playlist, watch_url
 
 ID = "dQw4w9WgXcQ"
 OTHER = "kJQP7kiw5Fk"
@@ -68,3 +68,45 @@ def test_id_that_is_too_long_is_not_cut_short():
 @pytest.mark.parametrize("text", ["", None, "no links here"])
 def test_empty_text(text):
     assert extract_video_ids(text) == []
+
+
+PLAYLIST = "PL4cUxeGkcC9goXbgTDQ0n_4TBzOO0ocPR"
+
+
+@pytest.mark.parametrize(
+    "text",
+    [
+        f"https://www.youtube.com/playlist?list={PLAYLIST}",
+        f"https://youtube.com/playlist?feature=shared&list={PLAYLIST}",
+        f'<a href="https://www.youtube.com/playlist?list={PLAYLIST}&amp;si=abc">course</a>',
+        f"https://www.youtube.com/view_play_list?p=1&list={PLAYLIST}",
+    ],
+)
+def test_youtube_links_include_playlists(text):
+    assert extract_youtube_links(text) == [(PLAYLIST, None)]
+
+
+def test_video_inside_a_playlist_counts_as_the_video():
+    assert extract_youtube_links(f"https://www.youtube.com/watch?v={ID}&list={PLAYLIST}") == [(ID, None)]
+
+
+def test_videos_and_playlists_keep_page_order_and_dedupe():
+    text = f"youtube.com/playlist?list={PLAYLIST} then youtu.be/{ID}?t=5 and again youtube.com/playlist?list={PLAYLIST}"
+    assert extract_youtube_links(text) == [(PLAYLIST, None), (ID, 5)]
+
+
+def test_video_only_function_still_ignores_playlists():
+    assert extract_video_ids(f"https://www.youtube.com/playlist?list={PLAYLIST}") == []
+
+
+def test_is_playlist():
+    assert is_playlist(PLAYLIST) and not is_playlist(ID)
+
+
+def test_short_list_value_is_not_a_playlist():
+    assert extract_youtube_links("https://www.youtube.com/playlist?list=WL") == []  # "Watch later", not a real list
+
+
+def test_watch_url():
+    assert watch_url(ID) == f"https://youtu.be/{ID}"
+    assert watch_url(PLAYLIST) == f"https://www.youtube.com/playlist?list={PLAYLIST}"

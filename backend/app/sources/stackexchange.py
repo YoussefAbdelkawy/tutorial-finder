@@ -24,7 +24,7 @@ from app.cache import cached_fetch
 from app.sources.base import RawMention, Source, Tier
 from app.sources.text import html_to_text
 from app.topics import Topic
-from app.youtube_links import extract_video_links
+from app.youtube_links import extract_youtube_links, watch_url
 
 log = logging.getLogger(__name__)
 
@@ -109,7 +109,7 @@ class StackExchangeSource(Source):
         return data.get("items", [])
 
     def _mentions(self, site: str, post: dict, question: dict, url: str) -> list[RawMention]:
-        links = extract_video_links(post.get("body"))
+        links = extract_youtube_links(post.get("body"))
         if not links:
             return []
         owner = post.get("owner") or {}
@@ -149,7 +149,7 @@ async def _main(query: str) -> None:
         source = StackExchangeSource(client, key=get_settings().stackexchange_key)
         mentions = await source.search(query, topic)
     for m in mentions:
-        print(f"https://youtu.be/{m.video_id}  {m.upvotes:>5}  {m.site:<28} {m.url}")
+        print(f"{watch_url(m.video_id)}  {m.upvotes:>5}  {m.site:<28} {m.url}")
     print(f"{len(mentions)} mentions from {sorted({m.site for m in mentions})} (topic: {topic.name})")
 
 

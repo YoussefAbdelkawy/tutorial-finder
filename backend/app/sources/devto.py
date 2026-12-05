@@ -24,7 +24,7 @@ from app.cache import cached_fetch
 from app.sources.base import RawMention, Source, Tier
 from app.sources.text import has_word, html_to_text, query_words
 from app.topics import DEFAULT, Topic
-from app.youtube_links import extract_video_links
+from app.youtube_links import extract_youtube_links, watch_url
 
 log = logging.getLogger(__name__)
 
@@ -125,7 +125,7 @@ class DevToSource(Source):
         if article.get("published_at"):
             posted_at = datetime.fromisoformat(article["published_at"].replace("Z", "+00:00"))
         mentions = []
-        for video_id, start_s in extract_video_links(body):
+        for video_id, start_s in extract_youtube_links(body):
             i = body.find(video_id)
             context = html_to_text(body[max(0, i - 600): i + 300])
             mentions.append(
@@ -169,7 +169,7 @@ async def _main(query: str) -> None:
     async with httpx.AsyncClient(follow_redirects=True) as client:
         mentions = await DevToSource(client).search(query, topic)
     for m in mentions:
-        print(f"https://youtu.be/{m.video_id}  {m.upvotes or 0:>5}  {m.url}")
+        print(f"{watch_url(m.video_id)}  {m.upvotes or 0:>5}  {m.url}")
     print(f"{len(mentions)} mentions from {len({m.url for m in mentions})} articles (tags: {tags_for(query, topic)})")
 
 

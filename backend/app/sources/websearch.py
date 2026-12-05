@@ -24,7 +24,7 @@ from app.config import Settings
 from app.sources.base import RawMention, Source, Tier
 from app.sources.text import html_to_text
 from app.topics import Topic
-from app.youtube_links import extract_video_links
+from app.youtube_links import extract_youtube_links, watch_url
 
 log = logging.getLogger(__name__)
 
@@ -103,7 +103,7 @@ class WebSearchSource(Source):
             seen: set[str] = set()
             # The page itself first (more links, more context), then the snippet.
             for text, is_html in ((page_html.get(r["url"]), True), (r["snippet"], False)):
-                for video_id, start_s in extract_video_links(text):
+                for video_id, start_s in extract_youtube_links(text):
                     if video_id in seen:
                         continue
                     seen.add(video_id)
@@ -182,7 +182,7 @@ async def _main(query: str) -> None:
             return
         mentions = await source.search(query, load_topics().detect(query))
     for m in mentions:
-        print(f"https://youtu.be/{m.video_id}  {m.tier.name:<8} {m.site:<30} {m.url}")
+        print(f"{watch_url(m.video_id)}  {m.tier.name:<8} {m.site:<30} {m.url}")
     print(f"{len(mentions)} mentions via {source.provider} from {len({m.url for m in mentions})} pages")
 
 
