@@ -31,7 +31,15 @@ log = logging.getLogger(__name__)
 TAVILY_URL = "https://api.tavily.com/search"
 SERPER_URL = "https://google.serper.dev/search"
 MAX_RESULTS = 10
-PAGES_TO_DOWNLOAD = 8
+PAGES_TO_DOWNLOAD = 12
+
+# Different phrasings find different pages: "best ... videos" finds roundup
+# articles, "reddit" finds forum threads, and the plain query finds course pages.
+QUERY_VARIANTS = (
+    "{q} youtube tutorial recommended",
+    "best youtube videos to learn {q}",
+    "{q} youtube reddit",
+)
 MAX_PAGE_BYTES = 2_000_000
 SNIPPET_CHARS = 500
 USER_AGENT = "TutorialFinder/0.1 (student hackathon project)"
@@ -88,7 +96,19 @@ class WebSearchSource(Source):
         if not query or self.provider is None:
             return []
 
-        results = await self._search_web(f"{query} youtube tutorial recommended")
+        batches = await asyncio.gather(*(self._search_web(v.format(q=query)) for v in QUERY_VARIANTS),
+                                       return_exceptions=True)
+        if all(isinstance(b, BaseException) for b in batches):
+            raise batches[0]  # every phrasing failed: let the orchestrator report why
+        results, seen_urls = [], set()
+        for batch in batches:
+            if isinstance(batch, BaseException):
+                log.warning("websearch: one phrasing failed: %r", batch)
+                continue
+            for r in batch:
+                if r["url"] not in seen_urls:  # the same page from two phrasings is read once
+                    seen_urls.add(r["url"])
+                    results.append(r)
         results = [r for r in results if r["url"].startswith("http") and not _matches(_host(r["url"]), SKIP_HOSTS)]
 
         to_download = [r for r in results if not _matches(_host(r["url"]), NO_DOWNLOAD_HOSTS)][:PAGES_TO_DOWNLOAD]
