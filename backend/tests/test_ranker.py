@@ -148,3 +148,16 @@ def test_jump_point_is_the_most_shared_start_time():
 
 def test_no_jump_point_without_times():
     assert rank({"a": 0.9}, [m("a")], {}, now=NOW)[0].jump_to_s is None
+
+
+def test_close_match_nobody_mentioned_beats_loose_match_with_one_link():
+    # laptop case, "gardening for beginners": a 0.52 garden-design page link ranked above a 0.84 match
+    loose = m("loose", author=None, tier=Tier.ARTICLE, site="plantingatlas.com")
+    close = m("close", author=None, tier=Tier.SEARCH, site="web search")
+    assert ids(rank({"loose": 0.52, "close": 0.84}, [loose, close], {}, now=NOW)) == ["close", "loose"]
+
+
+def test_recommendations_still_win_between_close_matches():
+    fans = [m("liked", author=f"u{i}") for i in range(3)]
+    found = m("found", author=None, tier=Tier.SEARCH, site="web search")
+    assert ids(rank({"liked": 0.8, "found": 0.86}, [*fans, found], {}, now=NOW)) == ["liked", "found"]
