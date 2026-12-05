@@ -93,6 +93,7 @@ class Video(Base):
     channel_id: Mapped[str | None] = mapped_column(String(32))
     channel: Mapped[str | None] = mapped_column(Text)
     duration_s: Mapped[int | None] = mapped_column(Integer)
+    item_count: Mapped[int | None] = mapped_column(Integer)  # playlists only: how many videos
     published_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
     view_count: Mapped[int | None] = mapped_column(BigInteger)
     has_captions: Mapped[bool | None] = mapped_column(Boolean)
