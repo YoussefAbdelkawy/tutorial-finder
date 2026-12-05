@@ -98,3 +98,18 @@ def test_empty_setting_means_keyword_matching(monkeypatch):
         assert get_embedder() is None
     finally:
         get_embedder.cache_clear()
+
+
+class SameVector:
+    """A model that thinks every text means the same thing, like the real one did for 'donut'."""
+
+    def encode(self, texts):
+        return [[1.0, 0.0] for _ in texts]
+
+
+def test_keyword_match_breaks_model_ties():
+    blender, recipe = score_relevance(
+        "blender donut", ["Blender Beginner Donut Tutorial Part 1", "Easy homemade donuts recipe"], SameVector()
+    )
+    assert blender > recipe
+    assert blender == 1.0  # all words match and the model agrees

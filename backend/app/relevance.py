@@ -25,6 +25,9 @@ from app.sources.text import has_word, query_words
 log = logging.getLogger(__name__)
 
 
+KEYWORD_WEIGHT = 0.25  # share of the score from exact word matches when the model is on
+
+
 class Embedder(Protocol):
     def encode(self, texts: list[str]) -> Sequence[Sequence[float]]: ...
 
@@ -73,7 +76,13 @@ def score_relevance(query: str, texts: list[str], embedder: Embedder | None | bo
         return [keyword_relevance(query, t) for t in texts]
     vectors = embedder.encode([query, *texts])
     q = vectors[0]
-    return [max(0.0, min(1.0, _cosine(q, v))) for v in vectors[1:]]
+    # The model knows meaning ("undo" ~ "revert") but can blur two senses of one word
+    # ("blender donut" vs a donut recipe). Mixing in a bit of exact word matching
+    # breaks those ties in favour of the text that has all the query's words.
+    return [
+        max(0.0, min(1.0, (1 - KEYWORD_WEIGHT) * _cosine(q, v) + KEYWORD_WEIGHT * keyword_relevance(query, t)))
+        for v, t in zip(vectors[1:], texts)
+    ]
 
 
 def keyword_relevance(query: str, text: str) -> float:
