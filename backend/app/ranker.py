@@ -30,7 +30,8 @@ HALF_LIFE_YEARS = 3.0
 VIDEO_AGE_FLOOR = 0.5  # an old video keeps at least half its score
 MENTION_AGE_FLOOR = 0.3  # an old recommendation still counts a little
 PLAIN_LINK_WEIGHT = 0.3  # a link with no opinion either way
-MIN_RELEVANCE = 0.1  # below this the video is about something else
+MIN_RELEVANCE = 0.35  # below this the video is about something else
+RELATIVE_RELEVANCE = 0.5  # and below this share of the best match, it's a weak match next to real ones
 MAX_QUOTES = 2
 MAX_WARNINGS = 2
 QUOTE_CHARS = 220
@@ -172,6 +173,7 @@ def rank(
     for m in mentions:
         counts[m.video_id] += 1
     alias = find_reuploads(videos, counts)
+    best_relevance = max((relevance.get(m.video_id, 0.0) for m in mentions), default=0.0)
 
     by_video: dict[str, list[MentionIn]] = defaultdict(list)
     for m in mentions:
@@ -184,7 +186,7 @@ def rank(
             continue
         group = [vid] + [a for a, keep in alias.items() if keep == vid]
         rel = max(relevance.get(g, 0.0) for g in group)
-        if rel < MIN_RELEVANCE:
+        if rel < max(MIN_RELEVANCE, RELATIVE_RELEVANCE * best_relevance):
             continue
 
         # one vote per person: keep their strongest, then their best-weighted post

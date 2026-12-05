@@ -18,8 +18,14 @@ def ids(results):
 
 def test_irrelevant_but_popular_ranks_below_relevant():
     mentions = [m("popular", author=f"user{i}") for i in range(30)] + [m("relevant", author="bob")]
-    out = rank({"popular": 0.15, "relevant": 0.9}, mentions, {}, now=NOW)
-    assert ids(out) == ["relevant", "popular"]
+    out = rank({"popular": 0.4, "relevant": 0.95}, mentions, {}, now=NOW)
+    assert ids(out) == ["relevant"]  # a weak match is dropped however popular it is
+
+
+def test_weak_match_is_dropped_next_to_strong_ones():
+    # 0.4 clears the absolute floor, but is under half of the best match (0.9)
+    out = rank({"weak": 0.4, "strong": 0.9}, [m("weak", author="a"), m("strong", author="b")], {}, now=NOW)
+    assert ids(out) == ["strong"]
 
 
 def test_off_topic_video_is_dropped():
