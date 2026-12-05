@@ -13,7 +13,6 @@ Steps:
 
 import asyncio
 import logging
-import re
 from dataclasses import dataclass, field
 
 import httpx
@@ -29,6 +28,7 @@ from app.sources.discourse import DiscourseSource
 from app.sources.hackernews import HackerNewsSource
 from app.sources.stackexchange import StackExchangeSource
 from app.sources.websearch import WebSearchSource
+from app.spelling import fix_query
 from app.topics import load_topics
 from app.youtube_links import watch_url
 
@@ -60,8 +60,8 @@ def build_sources(client: httpx.AsyncClient, settings: Settings, cache: Session 
 
 
 def normalise(query: str) -> str:
-    """Lowercase and single spaces. (Spelling correction comes in Phase 3.)"""
-    return re.sub(r"\s+", " ", query).strip().lower()
+    """Lowercase, single spaces and obvious typos fixed ("pyhton" -> "python")."""
+    return fix_query(query)
 
 
 async def run_search(
