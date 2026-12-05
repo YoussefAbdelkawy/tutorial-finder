@@ -7,9 +7,7 @@ story URL, story text or comment becomes one RawMention.
 """
 
 import asyncio
-import html
 import logging
-import re
 from datetime import UTC, datetime
 
 import httpx
@@ -17,6 +15,7 @@ from sqlalchemy.orm import Session
 
 from app.cache import cached_fetch
 from app.sources.base import RawMention, Source, Tier
+from app.sources.text import html_to_text
 from app.topics import Topic
 from app.youtube_links import extract_video_links
 
@@ -73,7 +72,7 @@ class HackerNewsSource(Source):
         if not links:
             return []
 
-        snippet = _plain_text(hit.get("comment_text") or hit.get("story_text") or hit.get("title") or "")
+        snippet = html_to_text(hit.get("comment_text") or hit.get("story_text") or hit.get("title") or "")
         if hit.get("comment_text") and hit.get("story_title"):
             snippet = f"[{hit['story_title']}] {snippet}"  # the thread title gives the comment context
         posted_at = datetime.fromtimestamp(hit["created_at_i"], UTC) if hit.get("created_at_i") else None
@@ -93,12 +92,6 @@ class HackerNewsSource(Source):
             )
             for video_id, start_s in links
         ]
-
-
-def _plain_text(markup: str) -> str:
-    """Strip HN's HTML (<p>, <a>, <i>) and collapse whitespace."""
-    text = re.sub(r"<[^>]+>", " ", markup)
-    return re.sub(r"\s+", " ", html.unescape(text)).strip()
 
 
 async def _main(query: str) -> None:

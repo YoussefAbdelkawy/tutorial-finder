@@ -1,0 +1,159 @@
+"""Stack Exchange (Stack Overflow, Math, Cooking, Music...) through API v2.3.
+
+Docs: https://api.stackexchange.com/docs
+For each site in the topic map (up to MAX_SITES), we:
+  1. search questions that match the query, best-voted first, with their bodies;
+  2. fetch the answers to those questions, with their bodies.
+Every YouTube link in a question or answer becomes one RawMention. Votes and the
+author's reputation are kept, because they tell us how much to trust the link.
+
+A key (STACKEXCHANGE_KEY) is optional: without one the daily quota is 300
+requests per IP, with one it's 10,000. When a site fails or the quota runs out
+(error 502, throttle_violation), that site is skipped and the others still return.
+"""
+
+import asyncio
+import logging
+from datetime import UTC, datetime
+from urllib.parse import urlsplit
+
+import httpx
+from sqlalchemy.orm import Session
+
+from app.cache import cached_fetch
+from app.sources.base import RawMention, Source, Tier
+from app.sources.text import html_to_text
+from app.topics import Topic
+from app.youtube_links import extract_video_links
+
+log = logging.getLogger(__name__)
+
+API = "https://api.stackexchange.com/2.3"
+MAX_SITES = 3
+QUESTIONS_PER_SITE = 30
+SNIPPET_CHARS = 500
+
+
+class StackExchangeError(Exception):
+    """The API returned an error object, e.g. throttle_violation (502)."""
+
+
+class StackExchangeSource(Source):
+    name = "stackexchange"
+    tier = Tier.VOTED
+
+    def __init__(self, client: httpx.AsyncClient, key: str | None = None, cache: Session | None = None):
+        self.client = client
+        self.key = key
+        self.cache = cache
+
+    async def search(self, query: str, topic: Topic) -> list[RawMention]:
+        query = query.strip()
+        sites = list(topic.stackexchange_sites)[:MAX_SITES]
+        if not query or not sites:
+            return []
+
+        results = await asyncio.gather(*(self._search_site(query, site) for site in sites), return_exceptions=True)
+        mentions: list[RawMention] = []
+        for site, result in zip(sites, results):
+            if isinstance(result, Exception):
+                log.warning("stackexchange: skipped %s: %s", site, result)
+                continue
+            mentions.extend(result)
+        log.info("stackexchange: %d mentions for %r on %s", len(mentions), query, sites)
+        return mentions
+
+    async def _search_site(self, query: str, site: str) -> list[RawMention]:
+        questions = await self._get(
+            "/search/advanced",
+            {"q": query, "site": site, "sort": "votes", "order": "desc",
+             "pagesize": QUESTIONS_PER_SITE, "filter": "withbody"},
+        )
+        if not questions:
+            return []
+        by_id = {q["question_id"]: q for q in questions}
+
+        ids = ";".join(str(i) for i in by_id)
+        answers = await self._get(
+            f"/questions/{ids}/answers",
+            {"site": site, "sort": "votes", "order": "desc", "pagesize": 100, "filter": "withbody"},
+        )
+
+        mentions = []
+        for q in questions:
+            mentions += self._mentions(site, q, q, q["link"])
+        for a in answers:
+            question = by_id.get(a["question_id"])
+            if question:
+                mentions += self._mentions(site, a, question, _answer_url(question["link"], a["answer_id"]))
+        return mentions
+
+    async def _get(self, path: str, params: dict) -> list[dict]:
+        if self.key:
+            params = {**params, "key": self.key}
+
+        async def call() -> dict:
+            response = await self.client.get(API + path, params=params, timeout=15)
+            data = response.json()
+            # Errors come back as JSON with error_id, sometimes with HTTP 400, sometimes 200.
+            if "error_id" in data:
+                raise StackExchangeError(f"{data['error_id']} {data.get('error_name')}: {data.get('error_message')}")
+            response.raise_for_status()
+            return data
+
+        # The key isn't part of the cache key, so adding a key later still hits the cache.
+        cache_params = {k: v for k, v in params.items() if k != "key"} | {"path": path}
+        data = await (cached_fetch(self.cache, self.name, cache_params, call) if self.cache else call())
+        if data.get("quota_remaining") is not None and data["quota_remaining"] < 20:
+            log.warning("stackexchange: only %s requests left today", data["quota_remaining"])
+        return data.get("items", [])
+
+    def _mentions(self, site: str, post: dict, question: dict, url: str) -> list[RawMention]:
+        links = extract_video_links(post.get("body"))
+        if not links:
+            return []
+        owner = post.get("owner") or {}
+        snippet = f"[{html_to_text(question.get('title'))}] {html_to_text(post.get('body'))}"
+        posted_at = datetime.fromtimestamp(post["creation_date"], UTC) if post.get("creation_date") else None
+        return [
+            RawMention(
+                video_id=video_id,
+                source=self.name,
+                site=urlsplit(question["link"]).netloc,
+                tier=self.tier,
+                url=url,
+                text_snippet=snippet[:SNIPPET_CHARS],
+                author=html_to_text(owner.get("display_name")) or None,
+                author_reputation=owner.get("reputation"),
+                upvotes=post.get("score"),
+                posted_at=posted_at,
+                start_s=start_s,
+            )
+            for video_id, start_s in links
+        ]
+
+
+def _answer_url(question_link: str, answer_id: int) -> str:
+    """https://stackoverflow.com/questions/1/title -> https://stackoverflow.com/a/42"""
+    parts = urlsplit(question_link)
+    return f"{parts.scheme}://{parts.netloc}/a/{answer_id}"
+
+
+async def _main(query: str) -> None:
+    """Live check: python -m app.sources.stackexchange "how to undo a git commit" """
+    from app.config import get_settings
+    from app.topics import load_topics
+
+    topic = load_topics().detect(query)
+    async with httpx.AsyncClient() as client:
+        source = StackExchangeSource(client, key=get_settings().stackexchange_key)
+        mentions = await source.search(query, topic)
+    for m in mentions:
+        print(f"https://youtu.be/{m.video_id}  {m.upvotes:>5}  {m.site:<28} {m.url}")
+    print(f"{len(mentions)} mentions from {sorted({m.site for m in mentions})} (topic: {topic.name})")
+
+
+if __name__ == "__main__":
+    import sys
+
+    asyncio.run(_main(" ".join(sys.argv[1:]) or "how to undo a git commit"))
