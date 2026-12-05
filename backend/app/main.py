@@ -1,18 +1,17 @@
 """FastAPI entry point. Run with: uvicorn app.main:app --reload (from backend/)."""
-from fastapi import FastAPI
+from fastapi import Depends, FastAPI
 
-from app.config import get_settings
+from app.config import Settings, get_settings
 
 app = FastAPI(title="Tutorial Finder", version="0.1.0")
 
 
 @app.get("/api/health")
-def health() -> dict:
+def health(s: Settings = Depends(get_settings)) -> dict:
     """Quick check that the server is up and which keys are configured.
 
     Reports only whether each key is set, never the key itself.
     """
-    s = get_settings()
     return {
         "ok": True,
         "ai_mode": s.ai_mode,

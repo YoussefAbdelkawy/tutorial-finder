@@ -70,3 +70,11 @@ so everyone's database has the same structure.
 When you change `app/models.py`, make a new migration with
 `alembic revision --autogenerate -m "describe the change"`, read the generated file
 in `migrations/versions/`, then run `alembic upgrade head`.
+
+## Tests
+
+Install the test tools once (from `backend/`): `pip install -r requirements-dev.txt`
+
+Run every test: `pytest`. In PyCharm, right-click the `tests` folder and choose
+Run 'pytest in tests'. Tests use their own settings, so they don't need your `.env`
+or any API keys.
