@@ -77,7 +77,7 @@ def _recent_search(session: Session, query_fixed: str, max_age: timedelta) -> Se
 def _card(row: SearchResult, video: Video | None) -> dict:
     """One result as the frontend needs it."""
     published = _aware(video.published_at) if video else None
-    start = f"&t={row.jump_to_s}s" if row.jump_to_s else ""
+    start = f"?t={row.jump_to_s}" if row.jump_to_s and not is_playlist(row.video_id) else ""  # youtu.be/ID?t=90
     return {
         "rank": row.rank,
         "video_id": row.video_id,

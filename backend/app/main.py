@@ -1,8 +1,10 @@
 """FastAPI entry point. Run with: uvicorn app.main:app --reload (from backend/)."""
 from collections.abc import AsyncIterator, Iterator
+from pathlib import Path
 
 import httpx
 from fastapi import Depends, FastAPI, HTTPException, Query
+from fastapi.staticfiles import StaticFiles
 from sqlalchemy.orm import Session
 
 from app.config import Settings, get_settings
@@ -69,3 +71,9 @@ async def search(
     page = await find_videos(session, q.strip(), client=client, settings=s, sources=sources, embedder=embedder,
                              country=country, use_cache=not fresh)
     return page.to_dict()
+
+
+# The search page (plain HTML, CSS and JS). Mounted last so /api/... routes win.
+FRONTEND = Path(__file__).resolve().parents[2] / "frontend"
+if FRONTEND.is_dir():
+    app.mount("/", StaticFiles(directory=FRONTEND, html=True), name="frontend")

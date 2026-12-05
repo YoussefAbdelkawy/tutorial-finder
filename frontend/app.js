@@ -1,0 +1,92 @@
+// Search page: send the query to /api/search and draw one row per video.
+const form = document.getElementById("search");
+const input = document.getElementById("q");
+const button = form.querySelector("button");
+const hint = document.getElementById("q-hint");
+const status = document.getElementById("status");
+const list = document.getElementById("results");
+const template = document.getElementById("card");
+const HINT = hint.textContent;
+const SLOW_MS = 400; // only show the spinner if the answer isn't instant
+
+function setStatus(text, busy = false) {
+  status.replaceChildren();
+  if (busy) {
+    const spin = document.createElement("span");
+    spin.className = "spinner";
+    spin.setAttribute("aria-hidden", "true");
+    status.append(spin);
+  }
+  status.append(document.createTextNode(text));
+}
+
+function link(result) {
+  return result.url; // already includes the start time when we know it
+}
+
+function card(result) {
+  const node = template.content.firstElementChild.cloneNode(true);
+  const url = link(result);
+  node.querySelector(".thumb").href = url;
+  const img = node.querySelector("img");
+  if (result.thumbnail_url) img.src = result.thumbnail_url;
+  else img.remove();
+  const a = node.querySelector(".title a");
+  a.href = url;
+  a.textContent = result.title || (result.is_playlist ? "YouTube playlist" : "YouTube video");
+  if (result.is_playlist) {
+    const kind = document.createElement("span");
+    kind.className = "kind";
+    kind.textContent = result.item_count ? `Playlist, ${result.item_count} videos` : "Playlist";
+    a.after(kind);
+  }
+  node.querySelector(".channel").textContent = result.channel || "";
+  const why = node.querySelector(".why");
+  why.textContent = result.why;
+  if (!result.recommenders) why.classList.add("weak"); // only warnings: not shown as praise
+  return node;
+}
+
+async function search(query, push = true) {
+  button.disabled = true;
+  list.replaceChildren();
+  const slow = setTimeout(() => setStatus("Asking Stack Exchange, Hacker News, forums and curated lists. This can take 20 seconds.", true), SLOW_MS);
+  try {
+    const response = await fetch(`/api/search?q=${encodeURIComponent(query)}`);
+    if (!response.ok) throw new Error(`The server answered ${response.status}.`);
+    const page = await response.json();
+    clearTimeout(slow);
+    if (push) history.pushState({ q: query }, "", `?q=${encodeURIComponent(query)}`);
+    document.title = `${query} - Tutorial Finder`;
+    const fixed = page.query_fixed && page.query_fixed !== query.trim().toLowerCase() ? ` for "${page.query_fixed}"` : "";
+    setStatus(page.results.length ? `${page.results.length} videos${fixed}, best match first.` : `No recommended videos found${fixed} yet.`);
+    list.append(...page.results.map(card));
+  } catch (error) {
+    clearTimeout(slow);
+    setStatus(`Search failed. ${error.message} Check your connection and try again.`);
+  } finally {
+    button.disabled = false;
+  }
+}
+
+form.addEventListener("submit", (event) => {
+  event.preventDefault();
+  const query = input.value.trim();
+  if (query.length < 2) {
+    hint.textContent = "Type at least 2 characters, for example \"git rebase\".";
+    hint.classList.add("error");
+    input.focus();
+    return;
+  }
+  hint.textContent = HINT;
+  hint.classList.remove("error");
+  search(query);
+});
+
+window.addEventListener("popstate", (event) => {
+  const q = event.state?.q || new URLSearchParams(location.search).get("q");
+  if (q) { input.value = q; search(q, false); }
+});
+
+const start = new URLSearchParams(location.search).get("q");
+if (start) { input.value = start; search(start, false); }

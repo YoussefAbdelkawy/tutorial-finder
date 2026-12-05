@@ -1,0 +1,48 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>Tutorial Finder</title>
+  <meta name="description" content="Find the tutorial videos that real communities recommend, ranked by how well they match what you want to learn.">
+  <link rel="preconnect" href="https://fonts.googleapis.com">
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+  <link href="https://fonts.googleapis.com/css2?family=Atkinson+Hyperlegible:ital,wght@0,400;0,700;1,400&display=swap" rel="stylesheet">
+  <link rel="stylesheet" href="style.css">
+</head>
+<body>
+  <a class="skip" href="#results">Skip to results</a>
+  <header class="top">
+    <p class="brand">Tutorial Finder</p>
+    <p class="tagline">Videos that people on Stack Exchange, Hacker News, forums and curated lists actually recommend.</p>
+  </header>
+
+  <main>
+    <form id="search" class="ask" role="search" novalidate>
+      <label for="q" class="ask-label">What do you want to learn?</label>
+      <div class="ask-row">
+        <input id="q" name="q" type="search" autocomplete="off" spellcheck="true" minlength="2" maxlength="200"
+               required placeholder="how to undo a git commit" aria-describedby="q-hint">
+        <button type="submit">Find videos</button>
+      </div>
+      <p id="q-hint" class="hint">Any topic works: coding, guitar, sourdough, stand-up. Typos are fixed for you.</p>
+    </form>
+
+    <div id="status" class="status" role="status" aria-live="polite"></div>
+    <ol id="results" class="results" aria-label="Ranked videos"></ol>
+  </main>
+
+  <template id="card">
+    <li class="card">
+      <a class="thumb" target="_blank" rel="noopener" tabindex="-1" aria-hidden="true"><img alt="" loading="lazy"></a>
+      <div class="body">
+        <h2 class="title"><a target="_blank" rel="noopener"></a></h2>
+        <p class="channel"></p>
+        <p class="why"></p>
+      </div>
+    </li>
+  </template>
+
+  <script src="app.js"></script>
+</body>
+</html>
