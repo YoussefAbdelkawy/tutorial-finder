@@ -8,6 +8,7 @@ from sqlalchemy import (
     Float,
     ForeignKey,
     Integer,
+    JSON,
     SmallInteger,
     String,
     Text,
@@ -18,6 +19,9 @@ from sqlalchemy.dialects.postgresql import JSONB
 from sqlalchemy.orm import Mapped, mapped_column
 
 from app.db import Base
+
+# JSONB on Postgres. Plain JSON elsewhere, so unit tests can use an in-memory SQLite database.
+JSONType = JSON().with_variant(JSONB(), "postgresql")
 
 
 class Search(Base):
@@ -30,7 +34,7 @@ class Search(Base):
     query_fixed: Mapped[str] = mapped_column(Text, index=True)  # spelling corrected, lowercase
     topic: Mapped[str | None] = mapped_column(String(64))
     status: Mapped[str] = mapped_column(String(16), default="pending")  # pending / done / failed
-    sources_used: Mapped[list] = mapped_column(JSONB, default=list)
+    sources_used: Mapped[list] = mapped_column(JSONType, default=list)
     created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), server_default=func.now())
 
 
@@ -92,7 +96,7 @@ class Video(Base):
     published_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
     view_count: Mapped[int | None] = mapped_column(BigInteger)
     has_captions: Mapped[bool | None] = mapped_column(Boolean)
-    region_restriction: Mapped[dict | None] = mapped_column(JSONB)
+    region_restriction: Mapped[dict | None] = mapped_column(JSONType)
     level: Mapped[str | None] = mapped_column(String(16))
     thumbnail_url: Mapped[str | None] = mapped_column(Text)
     meta_fetched_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
@@ -110,10 +114,10 @@ class SearchResult(Base):
     relevance: Mapped[float] = mapped_column(Float)
     trust: Mapped[float] = mapped_column(Float)
     recommenders: Mapped[int] = mapped_column(Integer)
-    sites: Mapped[list] = mapped_column(JSONB, default=list)
+    sites: Mapped[list] = mapped_column(JSONType, default=list)
     why: Mapped[str] = mapped_column(Text)
-    quotes: Mapped[list] = mapped_column(JSONB, default=list)
-    warnings: Mapped[list] = mapped_column(JSONB, default=list)
+    quotes: Mapped[list] = mapped_column(JSONType, default=list)
+    warnings: Mapped[list] = mapped_column(JSONType, default=list)
     jump_to_s: Mapped[int | None] = mapped_column(Integer)
 
 
@@ -124,5 +128,5 @@ class ApiCache(Base):
 
     key: Mapped[str] = mapped_column(String(64), primary_key=True)  # sha256 of source + request
     source: Mapped[str] = mapped_column(String(32))
-    response: Mapped[dict] = mapped_column(JSONB)
+    response: Mapped[dict] = mapped_column(JSONType)
     expires_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), index=True)
