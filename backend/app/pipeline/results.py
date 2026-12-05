@@ -111,6 +111,7 @@ def _card(row: SearchResult, video: Video | None) -> dict:
         "why": row.why,
         "quotes": row.quotes,
         "warnings": row.warnings,
+        "jump_to_s": row.jump_to_s,
     }
 
 
@@ -186,7 +187,7 @@ async def find_videos(
         relevance,
         [MentionIn(video_id=m.video_id, source=m.source, site=m.site, tier=m.tier, url=m.url,
                    text=m.text_snippet or "", vote=votes[m.id], author=m.author, upvotes=m.upvotes,
-                   posted_at=_aware(m.posted_at)) for m in mentions],
+                   posted_at=_aware(m.posted_at), start_s=m.start_s) for m in mentions],
         {i: VideoIn(i, title=v.title, duration_s=v.duration_s, published_at=_aware(v.published_at), status=v.status)
          for i, v in videos.items()},
         levels=ai.levels if ai is not None else None,
@@ -199,7 +200,7 @@ async def find_videos(
         session.add(SearchResult(
             search_id=search.id, video_id=r.video_id, rank=position, score=r.score, relevance=r.relevance,
             trust=r.trust, recommenders=r.recommenders, sites=r.sites, why=r.why, quotes=r.quotes,
-            warnings=r.warnings, jump_to_s=None,
+            warnings=r.warnings, jump_to_s=None if is_playlist(r.video_id) else r.jump_to_s,
         ))
     session.commit()
     log.info("search %s %r: %d mentions, %d videos, %d ranked", search.id, query, len(mentions), len(ids), len(ranked))

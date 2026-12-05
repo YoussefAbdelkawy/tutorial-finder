@@ -133,6 +133,7 @@ def _save_mentions(session: Session, search: Search, mentions: list[RawMention])
         row.text_snippet = raw.text_snippet
         row.upvotes = raw.upvotes
         row.posted_at = raw.posted_at
+        row.start_s = raw.start_s
         session.flush()  # gives a new row its id
         if row.id not in linked:
             linked.add(row.id)

@@ -118,3 +118,13 @@ def test_trust_boost_direction():
 
 def test_empty_input():
     assert rank({}, [], {}, now=NOW) == []
+
+
+def test_jump_point_is_the_most_shared_start_time():
+    mentions = [m("a", author="x", start_s=90), m("a", author="y", start_s=90), m("a", author="z", start_s=30),
+                m("a", author="w", vote="against", start_s=600, text="outdated")]
+    assert rank({"a": 0.9}, mentions, {}, now=NOW)[0].jump_to_s == 90
+
+
+def test_no_jump_point_without_times():
+    assert rank({"a": 0.9}, [m("a")], {}, now=NOW)[0].jump_to_s is None

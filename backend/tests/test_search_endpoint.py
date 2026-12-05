@@ -213,3 +213,22 @@ def test_claude_mode_off_uses_rules(env):
     assert claude.messages.calls == []
     with Session(engine) as s:
         assert set(s.scalars(select(MentionScore.model))) == {"rules-v1"}
+
+
+def test_shared_timestamp_becomes_the_start_time(env):
+    client, fake, _, _ = env
+
+    class Timed(Source):
+        name, tier = "timed", Tier.VOTED
+
+        async def search(self, query, topic):
+            raw = mention(GIT, "gus", "This part at 2:05 explains git revert well, great", source="timed")
+            raw.start_s = 125
+            return [raw]
+
+    app.dependency_overrides[get_sources] = lambda: [fake, Timed()]
+    body = client.get("/api/search", params={"q": "how to undo a git commit"}).json()
+    git = next(r for r in body["results"] if r["video_id"] == GIT)
+    assert git["jump_to_s"] == 125 and git["url"] == f"https://youtu.be/{GIT}?t=125"
+    course = next(r for r in body["results"] if r["video_id"] == COURSE)
+    assert course["jump_to_s"] is None
