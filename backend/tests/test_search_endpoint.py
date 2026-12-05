@@ -1,0 +1,166 @@
+import time
+
+import httpx
+import pytest
+from fastapi.testclient import TestClient
+from sqlalchemy import create_engine, func, select
+from sqlalchemy.orm import Session
+from sqlalchemy.pool import StaticPool
+
+from app.config import Settings, get_settings
+from app.db import Base
+from app.main import app, get_db, get_http, get_relevance_embedder, get_sources
+from app.models import MentionScore, Search, SearchResult
+from app.sources.base import RawMention, Source, Tier
+from app.youtube_links import watch_url
+
+GIT = "aaaaaaaaaaa"  # a relevant video, recommended twice
+CAT = "bbbbbbbbbbb"  # a popular video about something else
+OLD = "ccccccccccc"  # relevant but people say it's outdated
+GONE = "ddddddddddd"  # deleted from YouTube
+COURSE = "PLabcdefghijklmnopqrstuvwxyz012345"  # a playlist
+
+YOUTUBE = {
+    GIT: {"title": "Undo a git commit: git reset vs git revert", "channelTitle": "Git Guide", "duration": "PT9M"},
+    CAT: {"title": "Funny cats compilation", "channelTitle": "Cats", "duration": "PT20M"},
+    OLD: {"title": "Undo git commit (old way)", "channelTitle": "Old Tutorials", "duration": "PT5M"},
+}
+
+
+def mention(video_id, author, text, tier=Tier.VOTED, source="hackernews"):
+    return RawMention(video_id=video_id, source=source, site=f"{source}.example", tier=tier,
+                      url=f"https://{source}.example/{video_id}/{author}", text_snippet=text, author=author)
+
+
+class Fake(Source):
+    name, tier = "fake", Tier.VOTED
+
+    def __init__(self):
+        self.calls = 0
+
+    async def search(self, query, topic):
+        self.calls += 1
+        return [
+            mention(GIT, "ann", "This git video is great, explains how to undo a commit with reset and revert"),
+            mention(GIT, "ann", "Seriously, this git undo commit video is great"),  # same person again
+            mention(GIT, "bob", "Highly recommend for undoing a git commit", source="stackexchange"),
+            *[mention(CAT, f"fan{i}", "great cats, love it") for i in range(8)],
+            mention(OLD, "cy", "this undo git commit video is outdated, avoid it"),
+            mention(OLD, "di", "outdated, git changed since, don't follow it"),
+            mention(GONE, "ed", "great video on how to undo a git commit"),
+            mention(COURSE, "fay", "Full git course, undo commit chapter is great", tier=Tier.CURATED),
+        ]
+
+
+def youtube_handler(request: httpx.Request) -> httpx.Response:
+    ids = request.url.params["id"].split(",")
+    if request.url.path.endswith("/playlists"):
+        items = [{"id": i, "snippet": {"title": "Git course: commits, undo and branches", "channelTitle": "Uni"},
+                  "contentDetails": {"itemCount": 12}} for i in ids]
+    else:
+        items = [{"id": i, "snippet": {"title": YOUTUBE[i]["title"], "channelTitle": YOUTUBE[i]["channelTitle"],
+                                       "publishedAt": "2025-01-01T00:00:00Z"},
+                  "contentDetails": {"duration": YOUTUBE[i]["duration"], "caption": "true"},
+                  "statistics": {"viewCount": "1000"}} for i in ids if i in YOUTUBE]
+    return httpx.Response(200, json={"items": items})
+
+
+@pytest.fixture
+def env():
+    engine = create_engine("sqlite://", connect_args={"check_same_thread": False}, poolclass=StaticPool)
+    Base.metadata.create_all(engine)
+    fake = Fake()
+    settings = Settings(_env_file=None, youtube_api_key="test-key")
+
+    def db():
+        with Session(engine, expire_on_commit=False) as s:
+            yield s
+
+    async def http():
+        async with httpx.AsyncClient(transport=httpx.MockTransport(youtube_handler)) as c:
+            yield c
+
+    app.dependency_overrides.update({
+        get_settings: lambda: settings, get_db: db, get_http: http,
+        get_sources: lambda: [fake], get_relevance_embedder: lambda: None,
+    })
+    yield TestClient(app), fake, engine, settings
+    app.dependency_overrides.clear()
+
+
+def test_results_are_ranked_and_saved(env):
+    client, fake, engine, _ = env
+    body = client.get("/api/search", params={"q": "how to undo a git commit"}).json()
+    order = [r["video_id"] for r in body["results"]]
+    assert body["cached"] is False and fake.calls == 1
+    assert order[0] in (GIT, COURSE)
+    assert GONE not in order  # deleted videos never show
+    assert CAT not in order or order.index(CAT) > order.index(GIT)  # popular but off topic
+    assert order.index(OLD) > order.index(GIT)  # criticized
+    git = next(r for r in body["results"] if r["video_id"] == GIT)
+    assert git["recommenders"] == 2  # ann counted once
+    assert git["url"] == watch_url(GIT)
+    assert git["title"].startswith("Undo a git commit") and git["duration_s"] == 540
+    assert git["why"].startswith("Recommended by 2 people") and git["quotes"]
+    old = next(r for r in body["results"] if r["video_id"] == OLD)
+    assert old["warnings"]
+    course = next(r for r in body["results"] if r["video_id"] == COURSE)
+    assert course["is_playlist"] and course["item_count"] == 12 and "curated list" in course["why"]
+    with Session(engine) as s:
+        assert s.scalar(select(func.count()).select_from(SearchResult)) == len(order)
+        assert s.scalar(select(func.count()).select_from(MentionScore)) > 0
+
+
+def test_repeat_query_is_answered_from_cache_fast(env):
+    client, fake, engine, _ = env
+    first = client.get("/api/search", params={"q": "how to undo a git commit"}).json()
+    start = time.perf_counter()
+    again = client.get("/api/search", params={"q": "How to undo a  GIT commit"}).json()  # same after normalising
+    assert time.perf_counter() - start < 1.0
+    assert again["cached"] is True and fake.calls == 1
+    assert [r["video_id"] for r in again["results"]] == [r["video_id"] for r in first["results"]]
+    with Session(engine) as s:
+        assert s.scalar(select(func.count()).select_from(Search)) == 1
+
+
+def test_fresh_flag_searches_again(env):
+    client, fake, _, _ = env
+    client.get("/api/search", params={"q": "undo git commit"})
+    body = client.get("/api/search", params={"q": "undo git commit", "fresh": "true"}).json()
+    assert body["cached"] is False and fake.calls == 2
+
+
+def test_old_cache_is_not_used(env):
+    client, fake, _, settings = env
+    settings.cache_ttl_seconds = 0
+    client.get("/api/search", params={"q": "undo git commit"})
+    client.get("/api/search", params={"q": "undo git commit"})
+    assert fake.calls == 2
+
+
+@pytest.mark.parametrize("q", ["", " ", "a", "   b  "])
+def test_too_short_query_is_rejected(env, q):
+    client, fake, _, _ = env
+    assert client.get("/api/search", params={"q": q}).status_code == 422
+    assert fake.calls == 0
+
+
+def test_works_without_youtube_key(env):
+    client, _, _, settings = env
+    settings.youtube_api_key = ""
+    body = client.get("/api/search", params={"q": "how to undo a git commit"}).json()
+    assert body["results"] and body["results"][0]["title"] is None
+    assert {"name": "youtube", "skipped": "no YouTube key in .env"} in body["sources"]
+
+
+def test_youtube_failure_still_returns_results(env):
+    client, _, _, _ = env
+
+    async def broken():
+        async with httpx.AsyncClient(transport=httpx.MockTransport(lambda r: httpx.Response(403))) as c:
+            yield c
+
+    app.dependency_overrides[get_http] = broken
+    body = client.get("/api/search", params={"q": "how to undo a git commit"}).json()
+    assert body["results"]
+    assert any(s.get("name") == "youtube" and "skipped" in s for s in body["sources"])
