@@ -245,3 +245,16 @@ def test_caption_moment_sets_the_start_time(env, monkeypatch):
     git = next(r for r in body["results"] if r["video_id"] == GIT)
     assert git["jump_to_s"] == 95 and git["url"].endswith("?t=95")
     assert all(r["jump_to_s"] is None for r in body["results"] if r["video_id"] != GIT)
+
+
+def test_youtube_failure_alone_still_reuses_the_saved_search(env):
+    client, fake, _, _ = env
+
+    async def broken():
+        async with httpx.AsyncClient(transport=httpx.MockTransport(lambda r: httpx.Response(403))) as c:
+            yield c
+
+    app.dependency_overrides[get_http] = broken
+    client.get("/api/search", params={"q": "undo git commit"})
+    again = client.get("/api/search", params={"q": "undo git commit"}).json()
+    assert again["cached"] is True and fake.calls == 1
