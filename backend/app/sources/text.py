@@ -13,6 +13,21 @@ def strip_scripts(markup: str) -> str:
     return re.sub(r"<(script|style|noscript|template)\b[^>]*>.*?</\1\s*>", " ", markup, flags=re.S | re.I)
 
 
+def trim_partial_tags(chunk: str) -> str:
+    """Cut a half tag off both ends of a slice of HTML.
+
+    A slice taken around a link can start inside a tag ('svg" data-src="...">'),
+    which showed up in quotes as attribute soup.
+    """
+    first_close, first_open = chunk.find(">"), chunk.find("<")
+    if first_close != -1 and (first_open == -1 or first_close < first_open):
+        chunk = chunk[first_close + 1:]
+    last_open, last_close = chunk.rfind("<"), chunk.rfind(">")
+    if last_open > last_close:
+        chunk = chunk[:last_open]
+    return chunk
+
+
 def html_to_text(markup: str | None) -> str:
     """Strip HTML tags, decode entities like &amp; and collapse whitespace."""
     if not markup:

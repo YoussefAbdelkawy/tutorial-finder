@@ -22,7 +22,7 @@ from sqlalchemy.orm import Session
 from app.cache import cached_fetch
 from app.config import Settings
 from app.sources.base import RawMention, Source, Tier
-from app.sources.text import html_to_text, strip_scripts
+from app.sources.text import html_to_text, strip_scripts, trim_partial_tags
 from app.topics import Topic
 from app.youtube_links import extract_youtube_links, watch_url
 
@@ -202,7 +202,7 @@ def _context(markup: str, video_id: str, chars: int = 300) -> str:
     i = markup.find(video_id)
     if i < 0:
         return ""
-    return html_to_text(markup[max(0, i - chars * 2): i + chars])
+    return html_to_text(trim_partial_tags(markup[max(0, i - chars * 2): i + chars]))
 
 
 async def _main(query: str) -> None:

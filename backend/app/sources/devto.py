@@ -22,7 +22,7 @@ from sqlalchemy.orm import Session
 
 from app.cache import cached_fetch
 from app.sources.base import RawMention, Source, Tier
-from app.sources.text import has_word, html_to_text, query_words
+from app.sources.text import has_word, html_to_text, query_words, trim_partial_tags
 from app.topics import DEFAULT, Topic
 from app.youtube_links import extract_youtube_links, watch_url
 
@@ -127,7 +127,7 @@ class DevToSource(Source):
         mentions = []
         for video_id, start_s in extract_youtube_links(body):
             i = body.find(video_id)
-            context = html_to_text(body[max(0, i - 600): i + 300])
+            context = html_to_text(trim_partial_tags(body[max(0, i - 600): i + 300]))
             mentions.append(
                 RawMention(
                     video_id=video_id,
