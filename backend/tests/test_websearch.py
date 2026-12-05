@@ -32,7 +32,9 @@ REALPYTHON_HTML = """<html><body><h1>Best Python videos</h1>
 <p>For complete beginners, this course is the one we recommend most:
 <a href="https://www.youtube.com/watch?v=rfscVS0vtbw&amp;t=60s">Python for Beginners</a></p>
 <iframe src="https://www.youtube.com/embed/8JJ101D3knE"></iframe>
-<p>Same course again: https://youtu.be/rfscVS0vtbw</p></body></html>"""
+<p>Same course again: https://youtu.be/rfscVS0vtbw</p>
+<script type="application/ld+json">{"@type":"VideoObject","embedUrl":"https://www.youtube.com/embed/AAAAAAAAAAA"}</script>
+</body></html>"""
 STANFORD_HTML = '<p>Lecture 1: <a href="https://youtu.be/SWYqp7iY_Tc">watch</a></p>'
 
 
@@ -196,3 +198,7 @@ def test_reddit_phrasing_names_the_topics_subreddit():
 
 def test_topic_without_subreddits_keeps_the_plain_phrasing():
     assert query_variants("learn python", Topic("python"))[-1] == "learn python youtube reddit"
+
+
+def test_links_inside_page_scripts_are_not_mentions():
+    assert "AAAAAAAAAAA" not in {m.video_id for m in run(TAVILY)}

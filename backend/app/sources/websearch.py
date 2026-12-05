@@ -22,7 +22,7 @@ from sqlalchemy.orm import Session
 from app.cache import cached_fetch
 from app.config import Settings
 from app.sources.base import RawMention, Source, Tier
-from app.sources.text import html_to_text
+from app.sources.text import html_to_text, strip_scripts
 from app.topics import Topic
 from app.youtube_links import extract_youtube_links, watch_url
 
@@ -125,7 +125,7 @@ class WebSearchSource(Source):
 
         to_download = [r for r in results if not _matches(_host(r["url"]), NO_DOWNLOAD_HOSTS)][:PAGES_TO_DOWNLOAD]
         pages = await asyncio.gather(*(self._download(r["url"]) for r in to_download), return_exceptions=True)
-        page_html = {r["url"]: p for r, p in zip(to_download, pages) if isinstance(p, str)}
+        page_html = {r["url"]: strip_scripts(p) for r, p in zip(to_download, pages) if isinstance(p, str)}
         for r, p in zip(to_download, pages):
             if isinstance(p, Exception):
                 log.info("websearch: couldn't read %s: %s", r["url"], p)
