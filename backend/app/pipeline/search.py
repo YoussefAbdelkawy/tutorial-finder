@@ -124,18 +124,21 @@ async def run_search(
 
 
 def _save_mentions(session: Session, search: Search, mentions: list[RawMention]) -> None:
-    linked: set[int] = set()
+    # One query for every post we already know, instead of one per mention (hundreds per search).
+    urls = list({raw.url for raw in mentions})
+    known: dict[tuple, Mention] = {}
+    for start in range(0, len(urls), 500):
+        for row in session.scalars(select(Mention).where(Mention.url.in_(urls[start:start + 500]))):
+            known[(row.video_id, row.source, row.author, row.url)] = row
+    used: list[Mention] = []
     for raw in mentions:
         author = (raw.author or raw.site)[:128]  # a web page with no author counts as its own author
-        row = session.scalar(
-            select(Mention).where(
-                Mention.video_id == raw.video_id, Mention.source == raw.source,
-                Mention.author == author, Mention.url == raw.url,
-            )
-        )
+        key = (raw.video_id, raw.source, author, raw.url)
+        row = known.get(key)
         if row is None:
-            row = Mention(video_id=raw.video_id, source=raw.source, author=author, url=raw.url)
+            row = known[key] = Mention(video_id=raw.video_id, source=raw.source, author=author, url=raw.url)
             session.add(row)
+        used.append(row)
         # Refresh what may have changed since we last saw this post (votes, snippet...).
         row.site = raw.site[:128]
         row.tier = int(raw.tier)
@@ -144,11 +147,9 @@ def _save_mentions(session: Session, search: Search, mentions: list[RawMention])
         row.upvotes = raw.upvotes
         row.posted_at = raw.posted_at
         row.start_s = raw.start_s
-        session.flush()  # gives a new row its id
-        if row.id not in linked:
-            linked.add(row.id)
-            session.add(SearchMention(search_id=search.id, mention_id=row.id))
-
+    session.flush()  # one flush gives every new row its id
+    for mention_id in dict.fromkeys(row.id for row in used):
+        session.add(SearchMention(search_id=search.id, mention_id=mention_id))
 
 async def _main(query: str) -> None:
     """Live check (needs Postgres running and migrated):

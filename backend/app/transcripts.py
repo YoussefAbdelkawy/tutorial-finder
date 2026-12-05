@@ -3,9 +3,9 @@
     moments = await find_moments(session, "git revert a pushed commit", ["aaaaaaaaaaa"])
     -> {"aaaaaaaaaaa": 754}   # the link opens at 12:34
 
-Only used for the top few results that no one linked with a time already.
-Captions come from youtube-transcript-api (free, no key) and are cached for
-30 days. The video is split into overlapping 30-second windows; the window
+Only used for the top few results that no one linked with a time already,
+fetched in parallel with a 3-second limit. Captions come from
+youtube-transcript-api (free, no key) and are cached for 30 days. The video is split into overlapping 30-second windows; the window
 that contains the most of the query's words wins, if it has at least 2 of
 them and most of them. If no window matches well, or the captions can't be
 loaded, the video simply starts at the beginning.
@@ -27,8 +27,8 @@ WINDOW_S = 30
 MIN_WORDS = 2  # a one-word query ("python") matches everywhere, so no jump
 MIN_SHARE = 0.6  # share of the query's words the window must contain
 SKIP_START_S = 20  # a match in the first seconds isn't worth a jump
-PER_VIDEO_TIMEOUT_S = 6
-TOTAL_TIMEOUT_S = 12
+PER_VIDEO_TIMEOUT_S = 3
+TOTAL_TIMEOUT_S = 3  # the videos are fetched in parallel, so this is the most a search waits
 CACHE_TTL_S = 30 * 24 * 3600
 
 Segments = list[dict]  # [{"s": start second, "t": text}, ...]
@@ -71,24 +71,28 @@ async def find_moments(
 ) -> dict[str, int]:
     fetcher = fetcher or fetch_transcript
     deadline = monotonic() + TOTAL_TIMEOUT_S
-    moments: dict[str, int] = {}
-    for video_id in video_ids:
+
+    async def one(video_id: str) -> Segments | None:
         left = deadline - monotonic()
         if left <= 0:
-            break
-        try:
-            segments = await cached_fetch(
-                session, "transcript", {"id": video_id},
-                lambda vid=video_id: asyncio.wait_for(asyncio.to_thread(fetcher, vid), min(PER_VIDEO_TIMEOUT_S, left)),
-                ttl_seconds=CACHE_TTL_S,
-            )
-        except ImportError:
+            return None
+        return await cached_fetch(
+            session, "transcript", {"id": video_id},
+            lambda: asyncio.wait_for(asyncio.to_thread(fetcher, video_id), min(PER_VIDEO_TIMEOUT_S, left)),
+            ttl_seconds=CACHE_TTL_S,
+        )
+
+    # All videos at once: the wait is the slowest video, not the sum of them.
+    results = await asyncio.gather(*(one(v) for v in video_ids), return_exceptions=True)
+    moments: dict[str, int] = {}
+    for video_id, result in zip(video_ids, results):
+        if isinstance(result, ImportError):
             log.warning("transcripts: youtube-transcript-api isn't installed, no jumps")
-            return moments
-        except Exception as error:  # noqa: BLE001 - network, timeout, YouTube changes: never break a search
-            log.warning("transcript %s skipped: %s", video_id, type(error).__name__)
+            return {}
+        if isinstance(result, BaseException):  # network, timeout, YouTube changes: never break a search
+            log.warning("transcript %s skipped: %s", video_id, type(result).__name__)
             continue
-        moment = best_moment(query, segments or [])
+        moment = best_moment(query, result or [])
         if moment is not None:
             moments[video_id] = moment
     return moments

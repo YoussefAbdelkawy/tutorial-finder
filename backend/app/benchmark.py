@@ -69,6 +69,7 @@ class Row:
     ours: list[dict] = field(default_factory=list)  # {"title", "url", "why", "relevance", "recommenders"}
     youtube: list[dict] = field(default_factory=list)  # {"title", "url", "channel", "relevance"}
     ours_count: int = 0
+    timings: dict[str, float] = field(default_factory=dict)  # seconds per step of our search
     error: str = ""
 
     def on_topic(self, side: str) -> int:
@@ -104,6 +105,7 @@ async def run(queries: dict[str, list[str]], fresh: bool) -> list[Row]:
                     try:
                         page = await find_videos(session, query, client=client, settings=settings, use_cache=not fresh)
                         row.ours_count = len(page.results)
+                        row.timings = page.timings
                         row.ours = [{"title": r["title"] or r["video_id"], "url": r["url"], "why": r["why"],
                                      "recommenders": r["recommenders"]} for r in page.results[:TOP]]
                     except Exception as error:  # noqa: BLE001 - one broken query must not stop the report
@@ -132,6 +134,10 @@ def summary(rows: list[Row]) -> list[str]:
         n = TOP * len(group)
         empty = sum(1 for r in group if not r.ours)
         lines.append(f"{topic:<18} {ours:>9}/{n:<4} {yt:>12}/{n:<4} {empty:>11}")
+    steps = sorted({step for r in rows for step in r.timings})
+    for step in steps:
+        values = sorted(r.timings[step] for r in rows if step in r.timings)
+        lines.append(f"step {step:<15} median {values[len(values) // 2]:.1f}s  max {values[-1]:.1f}s")
     n = TOP * len(rows)
     lines.append(f"{'all':<18} {sum(r.on_topic('ours') for r in rows):>9}/{n:<4} "
                  f"{sum(r.on_topic('youtube') for r in rows):>12}/{n:<4} {sum(1 for r in rows if not r.ours):>11}")

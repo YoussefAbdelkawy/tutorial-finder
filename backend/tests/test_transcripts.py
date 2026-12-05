@@ -70,3 +70,17 @@ def test_slow_video_is_skipped(session, monkeypatch):
     start = time.perf_counter()
     assert asyncio.run(find_moments(session, "git revert pushed commit", ["slow0000000"], slow)) == {}
     assert time.perf_counter() - start < 1.5
+
+
+def test_videos_are_fetched_in_parallel(session):
+    talk = segs((0, "intro"), (120, "to revert a pushed git commit run git revert"))
+
+    def slow(video_id):
+        time.sleep(0.5)
+        return talk
+
+    ids = ["par00000001", "par00000002", "par00000003"]
+    start = time.perf_counter()
+    moments = asyncio.run(find_moments(session, "git revert pushed commit", ids, slow))
+    assert time.perf_counter() - start < 1.2  # 3 x 0.5 s one after another would take 1.5 s
+    assert moments == dict.fromkeys(ids, 120)
