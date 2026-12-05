@@ -14,6 +14,7 @@ or in the headings above it (so every line under "### Python" matches "python").
 """
 
 import asyncio
+import html
 import logging
 import re
 
@@ -22,6 +23,7 @@ from sqlalchemy.orm import Session
 
 from app.cache import cached_fetch
 from app.sources.base import RawMention, Source, Tier
+from app.sources.text import has_word, query_words
 from app.topics import Topic
 from app.youtube_links import extract_video_links
 
@@ -33,31 +35,14 @@ README_NAMES = ("README.md", "readme.md", "Readme.md")
 MAX_LISTS = 4
 SNIPPET_CHARS = 500
 
-# Words that say nothing about the subject, so they don't make a line match.
-STOPWORDS = {
-    "a", "an", "and", "the", "for", "of", "to", "in", "on", "with", "how", "what", "why", "is", "are", "do",
-    "i", "my", "me", "you", "your", "it", "from", "best", "good", "learn", "learning", "tutorial", "tutorials",
-    "course", "courses", "video", "videos", "guide", "beginner", "beginners", "intro", "introduction", "basics",
-    "basic", "advanced", "intermediate", "full", "complete", "free", "easy", "start", "started", "getting",
-}
-
 _HEADING_RE = re.compile(r"^(#{1,6})\s+(.*)$")
 _LINK_TEXT_RE = re.compile(r"\[([^\]]+)\]\([^)]*\)")  # [text](url) -> text
-
-
-def query_words(query: str) -> set[str]:
-    return {w for w in re.findall(r"[a-z0-9+#.]+", query.lower()) if len(w) > 1 and w not in STOPWORDS}
-
-
-def _has_word(text: str, words: set[str]) -> bool:
-    lower = text.lower()
-    return any(re.search(rf"(?<![a-z0-9]){re.escape(w)}(?![a-z0-9])", lower) for w in words)
 
 
 def _clean(markdown: str) -> str:
     text = _LINK_TEXT_RE.sub(r"\1", markdown)
     text = re.sub(r"<[^>]+>|[*_`\\]", "", text)
-    return re.sub(r"\s+", " ", text).strip(" -")
+    return re.sub(r"\s+", " ", html.unescape(text)).strip(" -")
 
 
 class AwesomeListsSource(Source):
@@ -120,7 +105,7 @@ class AwesomeListsSource(Source):
             if not links:
                 continue
             section = " > ".join(h for h in headings if h)
-            if not (_has_word(line, words) or _has_word(section, words)):
+            if not (has_word(line, words) or has_word(section, words)):
                 continue
             for video_id, start_s in links:
                 if video_id in seen:  # the same video listed twice in one file counts once

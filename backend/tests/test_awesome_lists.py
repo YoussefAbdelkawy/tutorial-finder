@@ -4,7 +4,8 @@ from pathlib import Path
 import httpx
 import pytest
 
-from app.sources.awesome_lists import AwesomeListsSource, query_words
+from app.sources.awesome_lists import AwesomeListsSource
+from app.sources.text import query_words
 from app.sources.base import Tier
 from app.topics import Topic
 
@@ -84,3 +85,9 @@ def test_missing_or_broken_list_is_skipped(caplog):
 @pytest.mark.parametrize("lists", [(), ("nobody/missing",)])
 def test_no_lists_returns_empty(lists):
     assert run("python", lists=lists) == []
+
+
+def test_html_entities_in_entries_are_decoded():
+    text = "### JavaScript\n* [Unit Testing &amp; BDD](https://youtu.be/u5cLK1UrFyQ) - Traversy Media\n"
+    mentions = run("javascript", handler=lambda r: httpx.Response(200, text=text))
+    assert mentions[0].text_snippet == "[JavaScript] Unit Testing & BDD - Traversy Media"
