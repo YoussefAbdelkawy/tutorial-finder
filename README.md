@@ -30,3 +30,24 @@ You need Docker Desktop, Python 3.12, Git and PyCharm Community.
    `.env` is ignored by git, so keys stay on your machine.
 
 More run steps (database, API server, tests) are added as those parts land.
+
+## Run the API server
+
+1. Create a virtual environment for the backend. In PyCharm: Settings, Project,
+   Python Interpreter, Add Interpreter, Add Local Interpreter, Virtualenv,
+   base Python 3.12, location `backend/.venv`.
+2. Install the packages (in PyCharm's terminal):
+   ```
+   cd backend
+   pip install -r requirements.txt
+   ```
+3. Start the server:
+   ```
+   uvicorn app.main:app --reload
+   ```
+   `--reload` restarts the server whenever you save a file.
+   In PyCharm you can make this a run configuration instead: type Python,
+   module `uvicorn`, parameters `app.main:app --reload`, working directory `backend`.
+4. Open http://localhost:8000/api/health. It should show `"ok": true` and which
+   API keys are set (true or false, never the keys themselves).
+   http://localhost:8000/docs lists every endpoint and lets you try them.

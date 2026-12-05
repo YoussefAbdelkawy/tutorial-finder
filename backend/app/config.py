@@ -1,0 +1,33 @@
+"""App settings, read from environment variables or the .env file."""
+from functools import lru_cache
+from pathlib import Path
+
+from pydantic_settings import BaseSettings, SettingsConfigDict
+
+# .env sits in the repository root, one level above backend/
+ENV_FILE = Path(__file__).resolve().parents[2] / ".env"
+
+
+class Settings(BaseSettings):
+    model_config = SettingsConfigDict(env_file=ENV_FILE, extra="ignore")
+
+    database_url: str = "postgresql+psycopg://finder:finder@localhost:5432/finder"
+
+    youtube_api_key: str = ""
+    tavily_api_key: str = ""
+    serper_api_key: str = ""
+    stackexchange_key: str = ""
+    github_token: str = ""
+    reddit_client_id: str = ""
+    reddit_client_secret: str = ""
+    reddit_user_agent: str = "tutorial-finder/0.1 (student hackathon project)"
+
+    ai_mode: str = "local"
+    anthropic_api_key: str = ""
+
+    cache_ttl_seconds: int = 86400
+
+
+@lru_cache
+def get_settings() -> Settings:
+    return Settings()
