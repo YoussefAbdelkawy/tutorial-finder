@@ -244,3 +244,27 @@ def test_video_search_with_serper_adds_site_filter():
 
     assert [m.video_id for m in asyncio.run(go())] == ["bbbbbbbbbbb"]
     assert json.loads(seen[0].content)["q"] == "golf putting tips site:youtube.com"
+
+
+def test_a_slow_page_is_skipped_and_the_rest_are_kept(monkeypatch):
+    import time
+
+    from app.sources import websearch
+
+    monkeypatch.setattr(websearch, "PAGES_TOTAL_S", 0.3)
+    fast = fake_web([])
+
+    async def handler(request):
+        if "stanford.edu" in str(request.url):
+            await asyncio.sleep(2)  # a page that keeps the search waiting
+        return fast(request)
+
+    async def go():
+        async with httpx.AsyncClient(transport=httpx.MockTransport(handler)) as client:
+            return await WebSearchSource(client, TAVILY).search("learn python", TOPIC)
+
+    start = time.perf_counter()
+    ids = {m.video_id for m in asyncio.run(go())}
+    assert time.perf_counter() - start < 1.5
+    assert "rfscVS0vtbw" in ids and "8JJ101D3knE" in ids  # read from the fast page
+    assert "SWYqp7iY_Tc" not in ids  # only on the slow page
