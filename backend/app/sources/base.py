@@ -21,10 +21,16 @@ class Tier(IntEnum):
     CURATED = 1  # hand-picked lists: subreddit wikis, awesome lists, .edu pages
     VOTED = 2  # community votes: Stack Exchange, Hacker News, Reddit, forums
     ARTICLE = 3  # articles and blog posts found through web search
+    SEARCH = 4  # a video a search engine matched to the query: a candidate, not a recommendation
 
     @property
     def weight(self) -> float:
-        return {Tier.CURATED: 3.0, Tier.VOTED: 1.5, Tier.ARTICLE: 1.0}[self]
+        return {Tier.CURATED: 3.0, Tier.VOTED: 1.5, Tier.ARTICLE: 1.0, Tier.SEARCH: 0.0}[self]
+
+    @property
+    def recommends(self) -> bool:
+        """False for search matches: nobody vouched for the video, so it adds no trust, quote or count."""
+        return self is not Tier.SEARCH
 
 
 @dataclass

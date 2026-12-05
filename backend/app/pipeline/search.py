@@ -28,6 +28,7 @@ from app.sources.devto import DevToSource
 from app.sources.discourse import DiscourseSource
 from app.sources.hackernews import HackerNewsSource
 from app.sources.stackexchange import StackExchangeSource
+from app.sources.videosearch import VideoSearchSource
 from app.sources.websearch import WebSearchSource
 from app.spelling import fix_query
 from app.topics import load_topics
@@ -56,6 +57,7 @@ def build_sources(client: httpx.AsyncClient, settings: Settings, cache: Session 
         StackExchangeSource(client, key=settings.stackexchange_key or None, cache=cache),
         DiscourseSource(client, cache),
         WebSearchSource(client, settings, cache),
+        VideoSearchSource(client, settings, cache),
         DevToSource(client, cache),
     ]
 

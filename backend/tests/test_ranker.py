@@ -2,6 +2,7 @@ from datetime import UTC, datetime
 
 import pytest
 
+from app.sources.base import Tier
 from app.ranker import MentionIn, VideoIn, age_factor, find_reuploads, rank, trust_boost
 
 NOW = datetime(2026, 12, 5, tzinfo=UTC)
@@ -26,6 +27,19 @@ def test_weak_match_is_dropped_next_to_strong_ones():
     # 0.4 clears the absolute floor, but is under half of the best match (0.9)
     out = rank({"weak": 0.4, "strong": 0.9}, [m("weak", author="a"), m("strong", author="b")], {}, now=NOW)
     assert ids(out) == ["strong"]
+
+
+def test_search_match_adds_no_trust_or_recommender():
+    found = m("v", author=None, tier=Tier.SEARCH, site="web search", vote="against", text="Avoid slicing")
+    out = rank({"v": 0.8}, [found], {}, now=NOW)[0]
+    assert out.trust == 0 and out.recommenders == 0 and out.quotes == []
+    assert out.why == "Matches your search. Nobody has recommended it yet"
+
+
+def test_recommended_video_beats_equally_relevant_search_match():
+    found = m("found", author=None, tier=Tier.SEARCH)
+    out = rank({"found": 0.8, "liked": 0.8}, [found, m("liked", author="bob")], {}, now=NOW)
+    assert ids(out) == ["liked", "found"]
 
 
 def test_off_topic_video_is_dropped():
