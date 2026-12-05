@@ -1,9 +1,36 @@
 """FastAPI entry point. Run with: uvicorn app.main:app --reload (from backend/)."""
-from fastapi import Depends, FastAPI
+from collections.abc import AsyncIterator, Iterator
+
+import httpx
+from fastapi import Depends, FastAPI, HTTPException, Query
+from sqlalchemy.orm import Session
 
 from app.config import Settings, get_settings
+from app.pipeline.results import find_videos
 
 app = FastAPI(title="Tutorial Finder", version="0.1.0")
+
+
+def get_db() -> Iterator[Session]:
+    from app.db import SessionLocal  # imported here so tests can run without Postgres
+
+    with SessionLocal() as session:
+        yield session
+
+
+async def get_http() -> AsyncIterator[httpx.AsyncClient]:
+    async with httpx.AsyncClient(follow_redirects=True) as client:
+        yield client
+
+
+def get_sources() -> None:
+    """None means every real source. Tests swap in fake ones."""
+    return None
+
+
+def get_relevance_embedder() -> bool:
+    """True loads the local model from RELEVANCE_MODEL. Tests swap in keyword matching."""
+    return True
 
 
 @app.get("/api/health")
@@ -23,3 +50,22 @@ def health(s: Settings = Depends(get_settings)) -> dict:
             "reddit": bool(s.reddit_client_id and s.reddit_client_secret),
         },
     }
+
+
+@app.get("/api/search")
+async def search(
+    q: str = Query(..., min_length=2, max_length=200, description="What you want to learn"),
+    country: str | None = Query(None, min_length=2, max_length=2, description="Hide videos blocked here, e.g. EG"),
+    fresh: bool = Query(False, description="Ignore saved results and search again"),
+    s: Settings = Depends(get_settings),
+    session: Session = Depends(get_db),
+    client: httpx.AsyncClient = Depends(get_http),
+    sources=Depends(get_sources),
+    embedder=Depends(get_relevance_embedder),
+) -> dict:
+    """Ranked videos and playlists for a query: most relevant first, then most trusted."""
+    if len(q.strip()) < 2:
+        raise HTTPException(status_code=422, detail="Type at least 2 characters.")
+    page = await find_videos(session, q.strip(), client=client, settings=s, sources=sources, embedder=embedder,
+                             country=country, use_cache=not fresh)
+    return page.to_dict()

@@ -1,0 +1,207 @@
+"""From a typed query to ranked, saved results: the whole search in one call.
+
+    page = await find_videos(session, "pyhton decorators", client=client, settings=settings)
+
+Steps:
+  1. Fix typos. If the same query was ranked recently, return those saved results
+     (no API calls, well under a second).
+  2. Otherwise collect mentions from every source (app/pipeline/search.py).
+  3. Fetch titles, lengths and dates from YouTube (skipped without a key or
+     when the quota runs out; the results still come back, just plainer).
+  4. Decide each mention's vote, score each video's relevance to the query,
+     and rank (app/ranker.py).
+  5. Save the scores and results, so the next identical search is instant.
+"""
+
+import logging
+from dataclasses import asdict, dataclass, field
+from datetime import UTC, datetime, timedelta
+
+import httpx
+from sqlalchemy import delete, select
+from sqlalchemy.orm import Session
+
+from app.config import Settings
+from app.models import Mention, MentionScore, Search, SearchMention, SearchResult, Video
+from app.pipeline.search import normalise, run_search
+from app.ranker import MentionIn, VideoIn, rank
+from app.relevance import Embedder, keyword_relevance, score_relevance, video_text
+from app.sources.base import Source
+from app.votes import classify_vote
+from app.youtube_links import is_playlist, watch_url
+from app.youtube_meta import fetch_metadata, is_watchable
+
+log = logging.getLogger(__name__)
+
+MAX_RESULTS = 30
+
+
+@dataclass
+class ResultsPage:
+    search_id: int
+    query: str
+    query_fixed: str
+    topic: str | None
+    cached: bool
+    results: list[dict] = field(default_factory=list)
+    sources: list[dict] = field(default_factory=list)  # which sources ran or were skipped, and why
+
+    def to_dict(self) -> dict:
+        return asdict(self)
+
+
+def _aware(when: datetime | None) -> datetime | None:
+    if when is not None and when.tzinfo is None:  # SQLite drops the timezone
+        return when.replace(tzinfo=UTC)
+    return when
+
+
+def _recent_search(session: Session, query_fixed: str, max_age: timedelta) -> Search | None:
+    """The newest finished search for this query that has saved results and isn't too old."""
+    newest = session.scalars(
+        select(Search)
+        .where(Search.query_fixed == query_fixed, Search.status == "done")
+        .order_by(Search.created_at.desc(), Search.id.desc())
+        .limit(5)
+    )
+    cutoff = datetime.now(UTC) - max_age
+    for search in newest:
+        created = _aware(search.created_at)
+        if created is not None and created < cutoff:
+            return None
+        if session.scalar(select(SearchResult.rank).where(SearchResult.search_id == search.id).limit(1)) is not None:
+            return search
+    return None
+
+
+def _card(row: SearchResult, video: Video | None) -> dict:
+    """One result as the frontend needs it."""
+    published = _aware(video.published_at) if video else None
+    start = f"&t={row.jump_to_s}s" if row.jump_to_s else ""
+    return {
+        "rank": row.rank,
+        "video_id": row.video_id,
+        "url": watch_url(row.video_id) + start,
+        "is_playlist": is_playlist(row.video_id),
+        "title": video.title if video else None,
+        "channel": video.channel if video else None,
+        "thumbnail_url": video.thumbnail_url if video else None,
+        "duration_s": video.duration_s if video else None,
+        "item_count": video.item_count if video else None,
+        "published_at": published.isoformat() if published else None,
+        "has_captions": video.has_captions if video else None,
+        "level": (video.level if video else None) or "unclear",
+        "score": row.score,
+        "relevance": row.relevance,
+        "trust": row.trust,
+        "recommenders": row.recommenders,
+        "sites": row.sites,
+        "why": row.why,
+        "quotes": row.quotes,
+        "warnings": row.warnings,
+    }
+
+
+def load_results(session: Session, search: Search, country: str | None = None) -> list[dict]:
+    rows = list(session.scalars(
+        select(SearchResult).where(SearchResult.search_id == search.id).order_by(SearchResult.rank)
+    ))
+    videos = {v.video_id: v for v in session.scalars(select(Video).where(Video.video_id.in_([r.video_id for r in rows])))}
+    cards = []
+    for row in rows:
+        video = videos.get(row.video_id)
+        if video is not None and video.title and not is_watchable(video, country):
+            continue  # blocked in the viewer's country
+        cards.append(_card(row, video))
+    return cards
+
+
+async def find_videos(
+    session: Session,
+    query: str,
+    *,
+    client: httpx.AsyncClient,
+    settings: Settings,
+    sources: list[Source] | None = None,
+    embedder: Embedder | None | bool = True,
+    country: str | None = None,
+    use_cache: bool = True,
+) -> ResultsPage:
+    query_fixed = normalise(query)
+    if use_cache:
+        cached = _recent_search(session, query_fixed, timedelta(seconds=settings.cache_ttl_seconds))
+        if cached is not None:
+            return ResultsPage(cached.id, query, query_fixed, cached.topic, True,
+                               load_results(session, cached, country), cached.sources_used or [])
+
+    outcome = await run_search(session, query, client=client, settings=settings, sources=sources)
+    search = session.get(Search, outcome.search_id)
+    mentions = list(session.scalars(
+        select(Mention).join(SearchMention, SearchMention.mention_id == Mention.id)
+        .where(SearchMention.search_id == search.id)
+    ))
+    ids = list(dict.fromkeys(m.video_id for m in mentions))
+
+    videos = await _video_rows(session, client, settings, ids, search)
+
+    # votes, saved per mention so the reasons can be checked later
+    votes = {}
+    for m in mentions:
+        vote = classify_vote(m.text_snippet, m.source)
+        votes[m.id] = vote.vote
+        session.merge(MentionScore(
+            search_id=search.id, mention_id=m.id, relevance=keyword_relevance(query_fixed, m.text_snippet or ""),
+            vote=vote.vote, reason=vote.reason, model=vote.model,
+        ))
+
+    snippets: dict[str, list[str]] = {}
+    for m in mentions:
+        snippets.setdefault(m.video_id, []).append(m.text_snippet or "")
+    texts = [video_text(videos[i].title, videos[i].channel, snippets[i]) for i in ids]
+    relevance = dict(zip(ids, score_relevance(query_fixed, texts, embedder)))
+
+    ranked = rank(
+        relevance,
+        [MentionIn(video_id=m.video_id, source=m.source, site=m.site, tier=m.tier, url=m.url,
+                   text=m.text_snippet or "", vote=votes[m.id], author=m.author, upvotes=m.upvotes,
+                   posted_at=_aware(m.posted_at)) for m in mentions],
+        {i: VideoIn(i, title=v.title, duration_s=v.duration_s, published_at=_aware(v.published_at), status=v.status)
+         for i, v in videos.items()},
+    )[:MAX_RESULTS]
+
+    session.execute(delete(SearchResult).where(SearchResult.search_id == search.id))
+    for position, r in enumerate(ranked, start=1):
+        if videos[r.video_id].level is None or r.level != "unclear":
+            videos[r.video_id].level = r.level
+        session.add(SearchResult(
+            search_id=search.id, video_id=r.video_id, rank=position, score=r.score, relevance=r.relevance,
+            trust=r.trust, recommenders=r.recommenders, sites=r.sites, why=r.why, quotes=r.quotes,
+            warnings=r.warnings, jump_to_s=None,
+        ))
+    session.commit()
+    log.info("search %s %r: %d mentions, %d videos, %d ranked", search.id, query, len(mentions), len(ids), len(ranked))
+    return ResultsPage(search.id, query, query_fixed, search.topic, False, load_results(session, search, country),
+                       search.sources_used or [])
+
+
+async def _video_rows(
+    session: Session, client: httpx.AsyncClient, settings: Settings, ids: list[str], search: Search
+) -> dict[str, Video]:
+    """A `videos` row for every ID (results point at it). Filled from YouTube when we can."""
+    rows: dict[str, Video] = {}
+    if settings.youtube_api_key and ids:
+        try:
+            rows = await fetch_metadata(session, client, settings.youtube_api_key, ids)
+        except httpx.HTTPError as error:  # quota used up, network down...
+            log.warning("search %s: YouTube details skipped: %r", search.id, error)
+            search.sources_used = [*(search.sources_used or []), {"name": "youtube", "skipped": "details unavailable"}]
+    elif ids:
+        search.sources_used = [*(search.sources_used or []), {"name": "youtube", "skipped": "no YouTube key in .env"}]
+    missing = [i for i in ids if i not in rows]
+    if missing:
+        existing = {v.video_id: v for v in session.scalars(select(Video).where(Video.video_id.in_(missing)))}
+        for i in missing:
+            rows[i] = existing.get(i) or Video(video_id=i, status="ok")
+            session.add(rows[i])
+        session.flush()
+    return rows
