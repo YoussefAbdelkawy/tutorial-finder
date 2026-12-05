@@ -164,3 +164,19 @@ def test_youtube_failure_still_returns_results(env):
     body = client.get("/api/search", params={"q": "how to undo a git commit"}).json()
     assert body["results"]
     assert any(s.get("name") == "youtube" and "skipped" in s for s in body["sources"])
+
+
+def test_search_with_a_failed_source_is_not_reused(env):
+    client, fake, _, _ = env
+
+    class Down(Source):
+        name, tier = "hackernews", Tier.VOTED
+
+        async def search(self, query, topic):
+            raise httpx.ConnectError("down")
+
+    app.dependency_overrides[get_sources] = lambda: [fake, Down()]
+    first = client.get("/api/search", params={"q": "undo git commit"}).json()
+    assert any(s.get("name") == "hackernews" and "skipped" in s for s in first["sources"])
+    again = client.get("/api/search", params={"q": "undo git commit"}).json()
+    assert again["cached"] is False and fake.calls == 2
