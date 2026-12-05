@@ -29,6 +29,7 @@ from app.pipeline.search import normalise, run_search
 from app.ranker import MentionIn, VideoIn, rank
 from app.relevance import Embedder, keyword_relevance, score_videos, video_text
 from app.sources.base import Source
+from app.intent import apply_build_intent
 from app.transcripts import find_moments
 from app.votes import classify_vote
 from app.youtube_links import is_playlist, watch_url
@@ -205,6 +206,7 @@ async def find_videos(
         snippets.setdefault(m.video_id, []).append(m.text_snippet or "")
     texts = [video_text(videos[i].title, videos[i].channel, snippets[i]) for i in ids]
     relevance = dict(zip(ids, score_videos(query_fixed, [videos[i].title for i in ids], texts, embedder)))
+    relevance = apply_build_intent(query_fixed, relevance, {i: (videos[i].title, videos[i].channel) for i in ids})
 
     ranked = rank(
         relevance,
