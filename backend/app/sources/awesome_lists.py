@@ -82,7 +82,7 @@ class AwesomeListsSource(Source):
 
     async def _get(self, url: str) -> str | None:
         async def call() -> dict:
-            response = await self.client.get(url, timeout=20)
+            response = await self.client.get(url, timeout=8)
             if response.status_code == 404:
                 return {"text": None}
             response.raise_for_status()

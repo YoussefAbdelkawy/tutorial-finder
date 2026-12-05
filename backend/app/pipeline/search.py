@@ -13,6 +13,7 @@ Steps:
 
 import asyncio
 import logging
+import time
 from dataclasses import dataclass, field
 
 import httpx
@@ -34,7 +35,7 @@ from app.youtube_links import watch_url
 
 log = logging.getLogger(__name__)
 
-SOURCE_TIMEOUT_SECONDS = 30
+SOURCE_TIMEOUT_SECONDS = 10  # a source still running after this is skipped; its finished calls stay cached
 
 
 @dataclass
@@ -89,8 +90,14 @@ async def run_search(
         else:
             outcome.sources_skipped[source.name] = "not configured (missing key in .env)"
 
+    seconds: dict[str, float] = {}
+
     async def run_one(source: Source) -> list[RawMention]:
-        return await asyncio.wait_for(source.search(query_fixed, topic), timeout)
+        start = time.perf_counter()
+        try:
+            return await asyncio.wait_for(source.search(query_fixed, topic), timeout)
+        finally:
+            seconds[source.name] = round(time.perf_counter() - start, 1)
 
     results = await asyncio.gather(*(run_one(s) for s in ready), return_exceptions=True)
     for source, result in zip(ready, results):
@@ -104,8 +111,9 @@ async def run_search(
 
     _save_mentions(session, search, outcome.mentions)
     search.status = "done"
-    search.sources_used = [{"name": n, "mentions": c} for n, c in outcome.sources_used.items()] + [
-        {"name": n, "skipped": r} for n, r in outcome.sources_skipped.items()
+    search.sources_used = [{"name": n, "mentions": c, "seconds": seconds.get(n)} for n, c in outcome.sources_used.items()] + [
+        {"name": n, "skipped": r, **({"seconds": seconds[n]} if n in seconds else {})}
+        for n, r in outcome.sources_skipped.items()
     ]
     session.commit()
     log.info("search %s %r: %d mentions, used %s, skipped %s", search.id, query, len(outcome.mentions),

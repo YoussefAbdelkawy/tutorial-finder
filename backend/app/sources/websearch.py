@@ -53,6 +53,7 @@ def query_variants(query: str, topic: Topic) -> list[str]:
         variants[-1] = SUBREDDIT_VARIANT.format(q=query, sub=topic.subreddits[0])
     return variants
 MAX_PAGE_BYTES = 2_000_000
+PAGE_TIMEOUT_S = 4  # a slow page is skipped so the whole search stays fast
 SNIPPET_CHARS = 500
 USER_AGENT = "TutorialFinder/0.1 (student hackathon project)"
 
@@ -183,7 +184,7 @@ class WebSearchSource(Source):
         """Fetch a page's HTML (cached). Raises on errors so the caller can skip the page."""
 
         async def call() -> dict:
-            response = await self.client.get(url, headers={"User-Agent": USER_AGENT}, timeout=10, follow_redirects=True)
+            response = await self.client.get(url, headers={"User-Agent": USER_AGENT}, timeout=PAGE_TIMEOUT_S, follow_redirects=True)
             response.raise_for_status()
             if "html" not in response.headers.get("content-type", "html"):
                 return {"html": ""}
