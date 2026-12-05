@@ -1,0 +1,79 @@
+# Where to look for each kind of question.
+#
+# keywords:           words in a query that point to this topic (lowercase)
+# stackexchange_sites: site names for the Stack Exchange API (the part before .stackexchange.com)
+# subreddits:          without the r/
+# discourse_forums:    base URLs of Discourse forums (they all share one API)
+# awesome_lists:       GitHub repos (owner/name) whose README lists good resources
+#
+# Any topic can leave a list out; it then uses the list from "default".
+# A query that matches no topic uses "default" for everything.
+
+default:
+  stackexchange_sites: [stackoverflow]
+  subreddits: [learnprogramming, youtube]
+  discourse_forums: [https://forum.freecodecamp.org]
+  awesome_lists: [sindresorhus/awesome]
+
+topics:
+  python:
+    keywords: [python, django, flask, fastapi, pandas, numpy, pip, pytest]
+    stackexchange_sites: [stackoverflow, datascience]
+    subreddits: [learnpython, python]
+    discourse_forums: [https://discuss.python.org, https://forum.freecodecamp.org]
+    awesome_lists: [vinta/awesome-python]
+
+  web:
+    keywords: [javascript, js, typescript, react, vue, angular, html, css, node, nextjs, web]
+    stackexchange_sites: [stackoverflow, webmasters]
+    subreddits: [webdev, learnjavascript, reactjs]
+    discourse_forums: [https://forum.freecodecamp.org]
+    awesome_lists: [sorrycc/awesome-javascript, enaqx/awesome-react]
+
+  devops:
+    keywords: [git, github, docker, kubernetes, linux, bash, terminal, ci, aws, nginx]
+    stackexchange_sites: [stackoverflow, serverfault, unix, devops]
+    subreddits: [devops, docker, git, linux4noobs]
+    discourse_forums: [https://forums.docker.com]
+    awesome_lists: [veggiemonk/awesome-docker, dictcp/awesome-git]
+
+  data:
+    keywords: [sql, postgres, database, machine learning, ml, data science, statistics, ai, neural]
+    stackexchange_sites: [stackoverflow, datascience, stats, dba]
+    subreddits: [learnmachinelearning, datascience, SQL]
+    discourse_forums: [https://discuss.pytorch.org]
+    awesome_lists: [josephmisiti/awesome-machine-learning]
+
+  math:
+    keywords: [math, calculus, algebra, linear algebra, probability, geometry, proof]
+    stackexchange_sites: [math]
+    subreddits: [learnmath, math]
+    awesome_lists: [rossant/awesome-math]
+
+  music:
+    keywords: [guitar, piano, music, chords, singing, drums, ableton, fl studio, mixing]
+    stackexchange_sites: [music]
+    subreddits: [guitarlessons, piano, WeAreTheMusicMakers]
+    discourse_forums: []
+    awesome_lists: []
+
+  comedy:
+    keywords: [stand-up, standup, comedy, comedian, improv]
+    stackexchange_sites: []
+    subreddits: [Standup, comedy]
+    discourse_forums: []
+    awesome_lists: []
+
+  cooking:
+    keywords: [cook, cooking, recipe, bake, baking, knife, bread]
+    stackexchange_sites: [cooking]
+    subreddits: [Cooking, AskCulinary, Breadit]
+    discourse_forums: []
+    awesome_lists: []
+
+  design:
+    keywords: [figma, design, ui, ux, photoshop, illustrator, blender, drawing]
+    stackexchange_sites: [graphicdesign, ux, blender]
+    subreddits: [graphic_design, UI_Design, blender, learnart]
+    discourse_forums: [https://blenderartists.org]
+    awesome_lists: [gztchan/awesome-design]
