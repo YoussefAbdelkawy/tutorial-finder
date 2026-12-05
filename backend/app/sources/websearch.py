@@ -54,6 +54,7 @@ def query_variants(query: str, topic: Topic) -> list[str]:
     return variants
 MAX_PAGE_BYTES = 2_000_000
 PAGE_TIMEOUT_S = 4  # a slow page is skipped so the whole search stays fast
+PAGES_TOTAL_S = 3.0  # httpx's timeout is per read, so a page that trickles in also needs an overall limit
 SNIPPET_CHARS = 500
 USER_AGENT = "TutorialFinder/0.1 (student hackathon project)"
 
@@ -125,11 +126,8 @@ class WebSearchSource(Source):
         results = [r for r in results if r["url"].startswith("http") and not _matches(_host(r["url"]), SKIP_HOSTS)]
 
         to_download = [r for r in results if not _matches(_host(r["url"]), NO_DOWNLOAD_HOSTS)][:PAGES_TO_DOWNLOAD]
-        pages = await asyncio.gather(*(self._download(r["url"]) for r in to_download), return_exceptions=True)
-        page_html = {r["url"]: strip_scripts(p) for r, p in zip(to_download, pages) if isinstance(p, str)}
-        for r, p in zip(to_download, pages):
-            if isinstance(p, Exception):
-                log.info("websearch: couldn't read %s: %s", r["url"], p)
+        pages = await self._download_all([r["url"] for r in to_download])
+        page_html = {url: strip_scripts(p) for url, p in pages.items()}
 
         mentions: list[RawMention] = []
         for r in results:
@@ -182,6 +180,24 @@ class WebSearchSource(Source):
                     for r in data.get("results", [])]
         return [{"url": r.get("link", ""), "title": r.get("title", ""), "snippet": r.get("snippet", "")}
                 for r in data.get("organic", [])]
+
+    async def _download_all(self, urls: list[str]) -> dict[str, str]:
+        """Download pages in parallel and keep those that finish within PAGES_TOTAL_S; the rest are skipped."""
+        if not urls:
+            return {}
+        tasks = {asyncio.ensure_future(self._download(url)): url for url in urls}
+        done, pending = await asyncio.wait(tasks, timeout=PAGES_TOTAL_S)
+        for task in pending:
+            task.cancel()
+            log.info("websearch: skipped slow page %s", tasks[task])
+        await asyncio.gather(*pending, return_exceptions=True)
+        pages = {}
+        for task in done:
+            if task.exception() is not None:
+                log.info("websearch: couldn't read %s: %s", tasks[task], task.exception())
+            else:
+                pages[tasks[task]] = task.result()
+        return pages
 
     async def _download(self, url: str) -> str:
         """Fetch a page's HTML (cached). Raises on errors so the caller can skip the page."""
