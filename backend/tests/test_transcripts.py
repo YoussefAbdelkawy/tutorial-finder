@@ -84,3 +84,20 @@ def test_videos_are_fetched_in_parallel(session):
     moments = asyncio.run(find_moments(session, "git revert pushed commit", ids, slow))
     assert time.perf_counter() - start < 1.2  # 3 x 0.5 s one after another would take 1.5 s
     assert moments == dict.fromkeys(ids, 120)
+
+
+def test_blocked_network_pauses_captions(session, monkeypatch):
+    monkeypatch.setattr(transcripts, "_paused_until", 0.0)
+    calls = []
+
+    def blocked(video_id):
+        calls.append(video_id)
+        raise transcripts.CaptionsBlocked(video_id)
+
+    assert asyncio.run(find_moments(session, "git revert pushed commit", ["aaaaaaaaaaa"], blocked)) == {}
+    assert asyncio.run(find_moments(session, "git revert pushed commit", ["bbbbbbbbbbb"], blocked)) == {}
+    assert calls == ["aaaaaaaaaaa"]  # the second search didn't ask YouTube again
+
+    monkeypatch.setattr(transcripts, "_paused_until", 0.0)  # the hour is over
+    assert asyncio.run(find_moments(session, "git revert pushed commit", ["aaaaaaaaaaa"], lambda v: TALK)) == {
+        "aaaaaaaaaaa": 300}  # the blocked answer wasn't cached as "no captions"

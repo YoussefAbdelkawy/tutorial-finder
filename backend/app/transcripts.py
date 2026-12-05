@@ -9,6 +9,10 @@ youtube-transcript-api (free, no key) and are cached for 30 days. The video is s
 that contains the most of the query's words wins, if it has at least 2 of
 them and most of them. If no window matches well, or the captions can't be
 loaded, the video simply starts at the beginning.
+
+When YouTube blocks this network's caption requests (common on home and cloud
+IPs), every video fails the same way, so captions are paused for an hour
+instead of making each new search wait for the same refusal.
 """
 
 import asyncio
@@ -30,16 +34,24 @@ SKIP_START_S = 20  # a match in the first seconds isn't worth a jump
 PER_VIDEO_TIMEOUT_S = 3
 TOTAL_TIMEOUT_S = 3  # the videos are fetched in parallel, so this is the most a search waits
 CACHE_TTL_S = 30 * 24 * 3600
+BLOCKED_PAUSE_S = 3600  # after YouTube blocks us, skip captions for this long
+_paused_until = 0.0
+
+
+class CaptionsBlocked(Exception):
+    """YouTube refused caption requests from this network (not a problem with one video)."""
 
 Segments = list[dict]  # [{"s": start second, "t": text}, ...]
 
 
 def fetch_transcript(video_id: str) -> Segments:
     """English captions as segments, or [] when the video has none (that answer is cached too)."""
-    from youtube_transcript_api import YouTubeTranscriptApi, YouTubeTranscriptApiException
+    from youtube_transcript_api import RequestBlocked, YouTubeTranscriptApi, YouTubeTranscriptApiException
 
     try:
         fetched = YouTubeTranscriptApi().fetch(video_id, languages=("en", "en-US", "en-GB"))
+    except RequestBlocked as error:  # raised, not cached: the video may well have captions
+        raise CaptionsBlocked(video_id) from error
     except YouTubeTranscriptApiException as error:  # disabled, none in English, private...
         log.info("transcript %s: %s", video_id, type(error).__name__)
         return []
@@ -69,6 +81,9 @@ async def find_moments(
     video_ids: list[str],
     fetcher: Callable[[str], Segments] | None = None,
 ) -> dict[str, int]:
+    global _paused_until
+    if monotonic() < _paused_until:
+        return {}
     fetcher = fetcher or fetch_transcript
     deadline = monotonic() + TOTAL_TIMEOUT_S
 
@@ -89,6 +104,10 @@ async def find_moments(
         if isinstance(result, ImportError):
             log.warning("transcripts: youtube-transcript-api isn't installed, no jumps")
             return {}
+        if isinstance(result, CaptionsBlocked):
+            log.warning("transcripts: YouTube is blocking caption requests, pausing them for %d s", BLOCKED_PAUSE_S)
+            _paused_until = monotonic() + BLOCKED_PAUSE_S
+            continue
         if isinstance(result, BaseException):  # network, timeout, YouTube changes: never break a search
             log.warning("transcript %s skipped: %s", video_id, type(result).__name__)
             continue
