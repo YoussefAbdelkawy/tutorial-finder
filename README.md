@@ -92,3 +92,18 @@ python -m app.relevance "blender donut" "Blender donut tutorial" "Easy donuts re
 
 Without it, relevance falls back to keyword matching, which still works but
 understands less (it can't tell that "undo a commit" and "git reset" are related).
+
+## Claude mode (optional, off by default)
+
+By default, votes ("recommends it", "warns against it") and levels come from
+free keyword rules. Set `AI_MODE=claude` and `ANTHROPIC_API_KEY` in `.env`,
+and install the SDK (from `backend/`):
+
+```
+python -m pip install -r requirements-ai.txt
+```
+
+Each new search then makes one Claude Haiku 5.5 request for its votes and
+levels. Repeat searches are served from the cache and make no request. If the
+key is missing, the request fails or Claude declines, the search uses the free
+rules, so it never breaks.

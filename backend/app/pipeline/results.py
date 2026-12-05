@@ -21,6 +21,7 @@ import httpx
 from sqlalchemy import delete, select
 from sqlalchemy.orm import Session
 
+from app import claude_mode
 from app.config import Settings
 from app.models import Mention, MentionScore, Search, SearchMention, SearchResult, Video
 from app.pipeline.search import normalise, run_search
@@ -137,6 +138,7 @@ async def find_videos(
     embedder: Embedder | None | bool = True,
     country: str | None = None,
     use_cache: bool = True,
+    claude_client=None,
 ) -> ResultsPage:
     query_fixed = normalise(query)
     if use_cache:
@@ -155,14 +157,23 @@ async def find_videos(
 
     videos = await _video_rows(session, client, settings, ids, search)
 
+    # Optional Claude mode (AI_MODE=claude): None whenever it's off or fails, so the rules run.
+    ai = await claude_mode.label(
+        query_fixed, [m.text_snippet or "" for m in mentions], {i: videos[i].title for i in ids},
+        settings=settings, client=claude_client,
+    )
+
     # votes, saved per mention so the reasons can be checked later
     votes = {}
-    for m in mentions:
+    for position, m in enumerate(mentions):
         vote = classify_vote(m.text_snippet, m.source)
-        votes[m.id] = vote.vote
+        verdict, reason, model = vote.vote, vote.reason, vote.model
+        if ai is not None and position in ai.votes:
+            verdict, reason, model = ai.votes[position], "claude", ai.model
+        votes[m.id] = verdict
         session.merge(MentionScore(
             search_id=search.id, mention_id=m.id, relevance=keyword_relevance(query_fixed, m.text_snippet or ""),
-            vote=vote.vote, reason=vote.reason, model=vote.model,
+            vote=verdict, reason=reason, model=model,
         ))
 
     snippets: dict[str, list[str]] = {}
@@ -178,6 +189,7 @@ async def find_videos(
                    posted_at=_aware(m.posted_at)) for m in mentions],
         {i: VideoIn(i, title=v.title, duration_s=v.duration_s, published_at=_aware(v.published_at), status=v.status)
          for i, v in videos.items()},
+        levels=ai.levels if ai is not None else None,
     )[:MAX_RESULTS]
 
     session.execute(delete(SearchResult).where(SearchResult.search_id == search.id))

@@ -30,6 +30,11 @@ def get_sources() -> None:
     return None
 
 
+def get_claude_client() -> None:
+    """None means: build one from settings when AI_MODE=claude. Tests swap in a fake."""
+    return None
+
+
 def get_relevance_embedder() -> bool:
     """True loads the local model from RELEVANCE_MODEL. Tests swap in keyword matching."""
     return True
@@ -64,12 +69,13 @@ async def search(
     client: httpx.AsyncClient = Depends(get_http),
     sources=Depends(get_sources),
     embedder=Depends(get_relevance_embedder),
+    claude_client=Depends(get_claude_client),
 ) -> dict:
     """Ranked videos and playlists for a query: most relevant first, then most trusted."""
     if len(q.strip()) < 2:
         raise HTTPException(status_code=422, detail="Type at least 2 characters.")
     page = await find_videos(session, q.strip(), client=client, settings=s, sources=sources, embedder=embedder,
-                             country=country, use_cache=not fresh)
+                             country=country, use_cache=not fresh, claude_client=claude_client)
     return page.to_dict()
 
 

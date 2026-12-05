@@ -151,6 +151,7 @@ def rank(
     mentions: Iterable[MentionIn],
     videos: dict[str, VideoIn],
     now: datetime | None = None,
+    levels: dict[str, str] | None = None,  # levels decided elsewhere (Claude mode) win over the rules
 ) -> list[Ranked]:
     now = now or datetime.now(UTC)
     mentions = list(mentions)
@@ -211,7 +212,7 @@ def rank(
                 recommenders=recommenders,
                 sites=sites,
                 why=_why(recommenders, sites, curated, len(critics)),
-                level=detect_level(video.title if video else None, [m.text for m in ms]),
+                level=(levels or {}).get(vid) or detect_level(video.title if video else None, [m.text for m in ms]),
                 quotes=quotes,
                 warnings=warnings,
                 merged_ids=group[1:],
