@@ -56,9 +56,16 @@ function duration(seconds) {
   return m ? `${m} min` : `${seconds} s`;
 }
 
+function clock(seconds) {
+  const h = Math.floor(seconds / 3600), m = Math.floor((seconds % 3600) / 60), s = seconds % 60;
+  const mm = h ? String(m).padStart(2, "0") : String(m);
+  return `${h ? `${h}:` : ""}${mm}:${String(s).padStart(2, "0")}`;
+}
+
 function facts(result) {
   const parts = [];
   if (!result.is_playlist && result.duration_s) parts.push(duration(result.duration_s)); // playlists show a count badge instead
+  if (result.jump_to_s) parts.push(`Starts at ${clock(result.jump_to_s)}, where people pointed`);
   if (result.published_at) parts.push(new Date(result.published_at).getFullYear().toString());
   if (result.level && result.level !== "unclear") parts.push(result.level[0].toUpperCase() + result.level.slice(1));
   return parts;

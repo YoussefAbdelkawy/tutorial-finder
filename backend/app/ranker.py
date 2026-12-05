@@ -52,6 +52,7 @@ class MentionIn:
     author: str | None = None
     upvotes: int | None = None
     posted_at: datetime | None = None
+    start_s: int | None = None  # the person linked to this second of the video
 
 
 @dataclass
@@ -76,6 +77,7 @@ class Ranked:
     quotes: list[dict] = field(default_factory=list)
     warnings: list[dict] = field(default_factory=list)
     merged_ids: list[str] = field(default_factory=list)
+    jump_to_s: int | None = None  # the moment most recommenders linked to, if any
 
 
 def age_factor(when: datetime | None, now: datetime, floor: float) -> float:
@@ -144,6 +146,17 @@ def _why(recommenders: int, sites: list[str], curated: bool, warnings: int) -> s
     if warnings:
         why += f". {warnings} warning{'s' if warnings > 1 else ''}"
     return why
+
+
+def jump_point(fans: Iterable[MentionIn]) -> int | None:
+    """The start time most recommenders linked to (earliest on a tie). None if nobody linked a time."""
+    counts: dict[int, int] = defaultdict(int)
+    for m in fans:
+        if m.start_s:
+            counts[m.start_s] += 1
+    if not counts:
+        return None
+    return min(counts, key=lambda s: (-counts[s], s))
 
 
 def rank(
@@ -216,6 +229,7 @@ def rank(
                 quotes=quotes,
                 warnings=warnings,
                 merged_ids=group[1:],
+                jump_to_s=jump_point(m for m in ms if m.vote != "against" and m.video_id == vid),
             )
         )
     results.sort(key=lambda r: (-r.score, -r.recommenders, r.video_id))

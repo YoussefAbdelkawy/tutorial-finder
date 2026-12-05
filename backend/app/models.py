@@ -55,6 +55,7 @@ class Mention(Base):
     text_snippet: Mapped[str] = mapped_column(Text)
     upvotes: Mapped[int | None] = mapped_column(Integer)
     posted_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
+    start_s: Mapped[int | None] = mapped_column(Integer)  # the link pointed at this second (&t=90s)
     fetched_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), server_default=func.now())
 
 
