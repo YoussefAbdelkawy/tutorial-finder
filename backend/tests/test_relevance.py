@@ -1,0 +1,100 @@
+import sys
+import types
+
+import pytest
+
+import app.relevance as relevance
+from app.config import Settings
+from app.relevance import get_embedder, keyword_relevance, score_relevance, video_text
+
+DONUT = "Blender Beginner Donut Tutorial Part 1"
+UNRELATED = "Learn Python in 1 hour"
+COOKING = "Easy homemade donuts recipe"
+
+
+class BagOfWords:
+    """A tiny stand-in for the real model: one dimension per known word."""
+
+    VOCAB = ["blender", "donut", "donuts", "tutorial", "python", "recipe", "modeling", "beginner"]
+
+    def __init__(self):
+        self.calls = 0
+
+    def encode(self, texts):
+        self.calls += 1
+        return [[float(w in t.lower().split()) for w in self.VOCAB] for t in texts]
+
+
+def test_relevant_video_scores_higher_with_a_model():
+    scores = score_relevance("blender donut", [DONUT, UNRELATED, COOKING], BagOfWords())
+    assert scores[0] > max(scores[1:])
+    assert all(0.0 <= s <= 1.0 for s in scores)
+
+
+def test_relevant_video_scores_higher_with_keyword_matching():
+    scores = score_relevance("blender donut", [DONUT, UNRELATED, COOKING], embedder=None)
+    assert scores == [1.0, 0.0, 0.0]  # "donuts" isn't the whole word "donut"
+
+
+def test_keyword_matching_ignores_filler_words():
+    assert keyword_relevance("learn python for beginners", UNRELATED) == 1.0
+    assert keyword_relevance("how to", "anything") == 0.0
+
+
+def test_one_encode_call_for_all_videos():
+    model = BagOfWords()
+    score_relevance("blender donut", [DONUT, UNRELATED, COOKING], model)
+    assert model.calls == 1
+
+
+def test_empty_list():
+    assert score_relevance("x", [], BagOfWords()) == []
+
+
+def test_video_text_uses_title_channel_and_three_snippets():
+    text = video_text("Git in 1 hour", "Mosh", ["great intro", "clear", "best one", "fourth"])
+    assert text == "Git in 1 hour. by Mosh. great intro. clear. best one"
+
+
+@pytest.fixture
+def fake_sentence_transformers(monkeypatch):
+    loads = []
+
+    class FakeModel:
+        def __init__(self, name, device):
+            loads.append(name)
+
+    monkeypatch.setitem(sys.modules, "sentence_transformers", types.SimpleNamespace(SentenceTransformer=FakeModel))
+    monkeypatch.setattr(relevance, "get_settings", lambda: Settings(_env_file=None))
+    get_embedder.cache_clear()
+    yield loads
+    get_embedder.cache_clear()
+
+
+def test_model_loads_once(fake_sentence_transformers):
+    first, second = get_embedder(), get_embedder()
+    assert first is second
+    assert fake_sentence_transformers == ["sentence-transformers/all-MiniLM-L6-v2"]
+
+
+def test_falls_back_when_model_cant_load(monkeypatch):
+    def broken(name, device):
+        raise OSError("offline")
+
+    monkeypatch.setitem(sys.modules, "sentence_transformers", types.SimpleNamespace(SentenceTransformer=broken))
+    monkeypatch.setattr(relevance, "get_settings", lambda: Settings(_env_file=None))
+    get_embedder.cache_clear()
+    try:
+        assert get_embedder() is None
+        assert score_relevance("blender donut", [DONUT, UNRELATED]) == [1.0, 0.0]
+    finally:
+        get_embedder.cache_clear()
+
+
+def test_empty_setting_means_keyword_matching(monkeypatch):
+    monkeypatch.setattr(relevance, "get_settings", lambda: Settings(_env_file=None, relevance_model=""))
+    get_embedder.cache_clear()
+    try:
+        assert get_embedder() is None
+    finally:
+        get_embedder.cache_clear()

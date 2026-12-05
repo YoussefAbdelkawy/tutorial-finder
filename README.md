@@ -78,3 +78,17 @@ Install the test tools once (from `backend/`): `pip install -r requirements-dev.
 Run every test: `pytest`. In PyCharm, right-click the `tests` folder and choose
 Run 'pytest in tests'. Tests use their own settings, so they don't need your `.env`
 or any API keys.
+
+## Relevance model (optional)
+
+Ranking uses a free local model, all-MiniLM-L6-v2, to judge how well each video
+matches the query. Install it once (from `backend/`, about 200 MB with its
+dependencies; the model itself downloads on first use):
+
+```
+python -m pip install -r requirements-ml.txt
+python -m app.relevance "blender donut" "Blender donut tutorial" "Easy donuts recipe"
+```
+
+Without it, relevance falls back to keyword matching, which still works but
+understands less (it can't tell that "undo a commit" and "git reset" are related).

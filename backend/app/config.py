@@ -23,6 +23,7 @@ class Settings(BaseSettings):
     reddit_user_agent: str = "tutorial-finder/0.1 (student hackathon project)"
 
     ai_mode: str = "local"
+    relevance_model: str = "sentence-transformers/all-MiniLM-L6-v2"  # "" = keyword matching only
     anthropic_api_key: str = ""
 
     cache_ttl_seconds: int = 86400
