@@ -8,8 +8,9 @@ Rules, so we don't "fix" what isn't broken:
   - Words with digits or symbols (python3, c++, node.js) are kept.
   - A query with non-English letters (é, ñ, Arabic, Chinese...) is returned
     unchanged: the dictionary is English only, and guessing would make it worse.
-  - Short words (4 letters or fewer) may change by 1 letter at most, longer
-    words by 2. If no close word exists, the word is kept.
+  - A word may change by 1 letter at most (a swap like "pyhton" counts as 1).
+    Allowing 2 turned real words the dictionary doesn't know into other words
+    ("isekai" became "sakai"). If no close word exists, the word is kept.
 The dictionary loads once, the first time it's needed (about 2 seconds).
 """
 
@@ -23,6 +24,7 @@ from symspellpy import SymSpell, Verbosity
 from app.topics import load_topics
 
 TECH_WORDS_FILE = Path(__file__).with_name("tech_words.txt")
+MAX_EDIT = 1
 
 
 @lru_cache
@@ -54,7 +56,6 @@ def fix_query(query: str) -> str:
         if len(token) < 2 or not token.isalpha() or token in protected or token in words:
             out.append(token)
             continue
-        distance = 1 if len(token) <= 4 else 2
-        suggestions = speller.lookup(token, Verbosity.TOP, max_edit_distance=distance)
+        suggestions = speller.lookup(token, Verbosity.TOP, max_edit_distance=MAX_EDIT)
         out.append(suggestions[0].term if suggestions else token)
     return " ".join(out)

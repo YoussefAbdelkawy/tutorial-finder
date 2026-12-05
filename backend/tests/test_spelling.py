@@ -28,6 +28,8 @@ def test_fixes_typos(typed, fixed):
         "kubernetes ingress",
         "reactjs hooks",
         "what's a monad",
+        "top ten isekai anime with female mc's",  # was "sakai": 2-letter changes are too far
+        "golf swing basics",
     ],
 )
 def test_correct_query_is_unchanged(query):
