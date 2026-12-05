@@ -80,9 +80,16 @@ def _recent_search(session: Session, query_fixed: str, max_age: timedelta) -> Se
 
 
 def _had_failures(search: Search) -> bool:
-    """True if a source errored or timed out (not just switched off for lack of a key)."""
+    """True if a mention source errored or timed out (not just switched off for lack of a key).
+
+    YouTube details failing doesn't count: searching again finds the same mentions,
+    and a broken or rate-limited key would otherwise stop every search from being
+    reused. Run the warm-up with --fresh once YouTube works to fill in the titles.
+    """
     for entry in search.sources_used or []:
-        reason = entry.get("skipped") if isinstance(entry, dict) else None
+        if not isinstance(entry, dict) or entry.get("name") == "youtube":
+            continue
+        reason = entry.get("skipped")
         if reason and not reason.startswith(("not configured", "no YouTube key")):
             return True
     return False
