@@ -1,7 +1,10 @@
 """Stack Exchange (Stack Overflow, Math, Cooking, Music...) through API v2.3.
 
 Docs: https://api.stackexchange.com/docs
-For each site in the topic map (up to MAX_SITES), we:
+Sites come from the topic map, plus the sites whose name matches the query
+(see match_sites: "gardening tips" finds Gardening & Landscaping even though no
+topic lists it). The list of every site is fetched once and cached for a day.
+For each site (up to MAX_SITES), we:
   1. search questions that match the query, best-voted first, with their bodies;
   2. fetch the answers to those questions, with their bodies.
 Every YouTube link in a question or answer becomes one RawMention. Votes and the
@@ -14,6 +17,7 @@ requests per IP, with one it's 10,000. When a site fails or the quota runs out
 
 import asyncio
 import logging
+import re
 from datetime import UTC, datetime
 from urllib.parse import urlsplit
 
@@ -22,7 +26,7 @@ from sqlalchemy.orm import Session
 
 from app.cache import cached_fetch
 from app.sources.base import RawMention, Source, Tier
-from app.sources.text import html_to_text
+from app.sources.text import html_to_text, query_words
 from app.topics import Topic
 from app.youtube_links import extract_youtube_links, watch_url
 
@@ -32,6 +36,37 @@ API = "https://api.stackexchange.com/2.3"
 MAX_SITES = 3
 QUESTIONS_PER_SITE = 30
 SNIPPET_CHARS = 500
+MATCHED_SITES = 2  # sites picked from the query itself, on top of the topic's
+SITES_TTL_S = 24 * 3600
+
+
+def _stem(word: str) -> str:
+    """Enough stemming to match 'bicycle' with 'Bicycles' and 'gardens' with 'Gardening'."""
+    for end in ("ing", "s"):
+        if word.endswith(end) and len(word) - len(end) >= 4:
+            word = word[: -len(end)]
+            break
+    return word[:-1] if word.endswith("e") and len(word) > 4 else word
+
+
+def match_sites(query: str, sites: list[dict], limit: int = MATCHED_SITES) -> list[str]:
+    """Sites whose name shares a subject word with the query, best match first.
+
+    Only the name counts: audience lines are too generic ("professionals and
+    enthusiasts") and matched almost everything.
+    """
+    words = {_stem(w) for w in query_words(query)}
+    scored = []
+    for site in sites:
+        param = site.get("api_site_parameter") or ""
+        # Meta sites are about the site itself; "pt.stackoverflow" and the like aren't in English.
+        if site.get("site_type") != "main_site" or not param or "." in param:
+            continue
+        name_words = {_stem(w) for w in re.findall(r"[a-z0-9+#]+", html_to_text(site.get("name", "")).lower())}
+        hits = len(words & name_words)
+        if hits:
+            scored.append((-hits, len(name_words), site["api_site_parameter"]))
+    return [param for *_, param in sorted(scored)[:limit]]
 
 
 class StackExchangeError(Exception):
@@ -49,8 +84,16 @@ class StackExchangeSource(Source):
 
     async def search(self, query: str, topic: Topic) -> list[RawMention]:
         query = query.strip()
-        sites = list(topic.stackexchange_sites)[:MAX_SITES]
-        if not query or not sites:
+        if not query:
+            return []
+        try:
+            matched = match_sites(query, await self._all_sites())
+        except Exception as error:  # noqa: BLE001 - the topic's own sites still work without the list
+            log.warning("stackexchange: couldn't load the site list: %r", error)
+            matched = []
+        # A site named after the query beats the topic's general ones (Bicycles before Stack Overflow).
+        sites = list(dict.fromkeys([*matched, *topic.stackexchange_sites]))[:MAX_SITES]
+        if not sites:
             return []
 
         results = await asyncio.gather(*(self._search_site(query, site) for site in sites), return_exceptions=True)
@@ -88,7 +131,11 @@ class StackExchangeSource(Source):
                 mentions += self._mentions(site, a, question, _answer_url(question["link"], a["answer_id"]))
         return mentions
 
-    async def _get(self, path: str, params: dict) -> list[dict]:
+    async def _all_sites(self) -> list[dict]:
+        """Every Stack Exchange site (about 180), cached for a day: one request a day at most."""
+        return await self._get("/sites", {"pagesize": 500, "filter": "default"}, ttl_seconds=SITES_TTL_S)
+
+    async def _get(self, path: str, params: dict, ttl_seconds: int | None = None) -> list[dict]:
         if self.key:
             params = {**params, "key": self.key}
 
@@ -103,7 +150,7 @@ class StackExchangeSource(Source):
 
         # The key isn't part of the cache key, so adding a key later still hits the cache.
         cache_params = {k: v for k, v in params.items() if k != "key"} | {"path": path}
-        data = await (cached_fetch(self.cache, self.name, cache_params, call) if self.cache else call())
+        data = await (cached_fetch(self.cache, self.name, cache_params, call, ttl_seconds=ttl_seconds) if self.cache else call())
         if data.get("quota_remaining") is not None and data["quota_remaining"] < 20:
             log.warning("stackexchange: only %s requests left today", data["quota_remaining"])
         return data.get("items", [])
