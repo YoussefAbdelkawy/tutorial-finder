@@ -40,6 +40,18 @@ QUERY_VARIANTS = (
     "best youtube videos to learn {q}",
     "{q} youtube reddit",
 )
+# When the topic names a subreddit, the reddit phrasing asks for it by name
+# ("r/Breadit"), which finds the threads where that community recommends videos.
+# Same number of searches, so it costs nothing extra.
+SUBREDDIT_VARIANT = "{q} youtube reddit r/{sub}"
+
+
+def query_variants(query: str, topic: Topic) -> list[str]:
+    """The phrasings to search for, the reddit one aimed at the topic's main subreddit if it has one."""
+    variants = [v.format(q=query) for v in QUERY_VARIANTS]
+    if topic.subreddits:
+        variants[-1] = SUBREDDIT_VARIANT.format(q=query, sub=topic.subreddits[0])
+    return variants
 MAX_PAGE_BYTES = 2_000_000
 SNIPPET_CHARS = 500
 USER_AGENT = "TutorialFinder/0.1 (student hackathon project)"
@@ -96,7 +108,7 @@ class WebSearchSource(Source):
         if not query or self.provider is None:
             return []
 
-        batches = await asyncio.gather(*(self._search_web(v.format(q=query)) for v in QUERY_VARIANTS),
+        batches = await asyncio.gather(*(self._search_web(v) for v in query_variants(query, topic)),
                                        return_exceptions=True)
         if all(isinstance(b, BaseException) for b in batches):
             raise batches[0]  # every phrasing failed: let the orchestrator report why
