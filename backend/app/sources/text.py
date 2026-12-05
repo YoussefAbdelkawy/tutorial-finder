@@ -18,6 +18,7 @@ STOPWORDS = {
     "i", "my", "me", "you", "your", "it", "from", "best", "good", "learn", "learning", "tutorial", "tutorials",
     "course", "courses", "video", "videos", "guide", "beginner", "beginners", "intro", "introduction", "basics",
     "basic", "advanced", "intermediate", "full", "complete", "free", "easy", "start", "started", "getting",
+    "make", "making", "explained", "explain", "understand", "use", "using", "write", "writing", "can", "way",
 }
 
 
