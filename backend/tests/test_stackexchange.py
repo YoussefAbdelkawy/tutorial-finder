@@ -58,10 +58,20 @@ ANSWERS = {
     "unix": [],
 }
 TOPIC = Topic("devops", stackexchange_sites=("stackoverflow", "unix", "serverfault", "superuser"))
+SITES = [
+    {"name": "Stack Overflow", "api_site_parameter": "stackoverflow", "site_type": "main_site"},
+    {"name": "Bicycles", "api_site_parameter": "bicycles", "site_type": "main_site"},
+    {"name": "Gardening &amp; Landscaping", "api_site_parameter": "gardening", "site_type": "main_site"},
+    {"name": "Meta Bicycles", "api_site_parameter": "meta.bicycles", "site_type": "meta_site"},
+    {"name": "Stack Overflow em Português", "api_site_parameter": "pt.stackoverflow", "site_type": "main_site"},
+    {"name": "Music: Practice &amp; Theory", "api_site_parameter": "music", "site_type": "main_site"},
+]
 THROTTLED = {"error_id": 502, "error_name": "throttle_violation", "error_message": "too many requests from this IP"}
 
 
 def fake_api(request: httpx.Request) -> httpx.Response:
+    if request.url.path.endswith("/sites"):
+        return httpx.Response(200, json={"items": SITES})
     site = request.url.params["site"]
     if site == "serverfault":
         return httpx.Response(400, json=THROTTLED)
@@ -134,15 +144,56 @@ def test_no_questions_means_no_answers_request():
         return httpx.Response(200, json={"items": []})
 
     assert run(handler, topic=Topic("x", stackexchange_sites=("stackoverflow",))) == []
-    assert calls == ["/2.3/search/advanced"]
+    assert calls == ["/2.3/sites", "/2.3/search/advanced"]
 
 
-@pytest.mark.parametrize("query,topic", [("  ", TOPIC), ("standup jokes", Topic("comedy"))])
-def test_blank_query_or_topic_without_sites_makes_no_request(query, topic):
+def test_blank_query_makes_no_request():
     def handler(request):
         raise AssertionError("should not be called")
 
-    assert run(handler, query=query, topic=topic) == []
+    assert run(handler, query="  ", topic=TOPIC) == []
+
+
+def test_no_topic_site_and_no_matching_site_searches_nothing():
+    calls = []
+
+    def handler(request):
+        calls.append(request.url.path)
+        return fake_api(request)
+
+    assert run(handler, query="standup jokes", topic=Topic("comedy")) == []
+    assert calls == ["/2.3/sites"]
+
+
+def test_match_sites_by_name():
+    from app.sources.stackexchange import match_sites
+
+    assert match_sites("how to fix a bicycle chain", SITES) == ["bicycles"]  # meta sites never
+    assert match_sites("vegetable garden for beginners", SITES) == ["gardening"]
+    assert match_sites("standup jokes", SITES) == []
+    assert match_sites("music theory basics", SITES) == ["music"]  # punctuation in names is ignored
+    assert match_sites("full stack site", SITES) == ["stackoverflow"]  # not the Portuguese one
+
+
+def test_site_named_after_the_query_is_searched_first():
+    searched = []
+
+    def handler(request):
+        if not request.url.path.endswith("/sites"):
+            searched.append(request.url.params["site"])
+        return fake_api(request) if request.url.path.endswith("/sites") else httpx.Response(200, json={"items": []})
+
+    run(handler, query="bicycle gear repair", topic=Topic("x", stackexchange_sites=("stackoverflow",)))
+    assert searched == ["bicycles", "stackoverflow"]
+
+
+def test_site_list_failing_still_searches_the_topics_sites():
+    def handler(request):
+        if request.url.path.endswith("/sites"):
+            return httpx.Response(500)
+        return fake_api(request)
+
+    assert run(handler, topic=Topic("x", stackexchange_sites=("stackoverflow",)))
 
 
 def test_key_is_sent_but_not_part_of_the_cache_key():
@@ -158,4 +209,4 @@ def test_key_is_sent_but_not_part_of_the_cache_key():
     with Session(engine) as session:
         run(handler, topic=topic, key="secret", cache=session)
         run(handler, topic=topic, key=None, cache=session)  # same request without a key: cache hit
-    assert keys == ["secret", "secret"]  # 2 requests the first time, none the second
+    assert keys == ["secret", "secret", "secret"]  # site list, search, answers; none the second time
