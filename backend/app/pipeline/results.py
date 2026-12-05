@@ -69,9 +69,20 @@ def _recent_search(session: Session, query_fixed: str, max_age: timedelta) -> Se
         created = _aware(search.created_at)
         if created is not None and created < cutoff:
             return None
+        if _had_failures(search):
+            continue  # a source was down that time: search again so it gets another chance
         if session.scalar(select(SearchResult.rank).where(SearchResult.search_id == search.id).limit(1)) is not None:
             return search
     return None
+
+
+def _had_failures(search: Search) -> bool:
+    """True if a source errored or timed out (not just switched off for lack of a key)."""
+    for entry in search.sources_used or []:
+        reason = entry.get("skipped") if isinstance(entry, dict) else None
+        if reason and not reason.startswith(("not configured", "no YouTube key")):
+            return True
+    return False
 
 
 def _card(row: SearchResult, video: Video | None) -> dict:

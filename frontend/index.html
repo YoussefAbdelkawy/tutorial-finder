@@ -29,6 +29,16 @@
     </form>
 
     <div id="status" class="status" role="status" aria-live="polite"></div>
+    <p id="note" class="note" hidden></p>
+    <section id="empty" class="empty" hidden aria-labelledby="empty-title">
+      <h2 id="empty-title">Not enough recommendations yet</h2>
+      <p>No one on the sites we check has recommended a video for this yet. Try:</p>
+      <ul>
+        <li>Fewer or broader words, like "sourdough" instead of "sourdough with rye starter at high altitude"</li>
+        <li>The common name of the tool or skill, like "git rebase" or "guitar barre chords"</li>
+        <li>Checking the spelling of names</li>
+      </ul>
+    </section>
     <ol id="results" class="results" aria-label="Ranked videos"></ol>
   </main>
 

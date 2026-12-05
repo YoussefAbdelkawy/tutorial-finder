@@ -88,6 +88,13 @@ a { color: inherit; }
 @keyframes spin { to { transform: rotate(360deg); } }
 @media (prefers-reduced-motion: reduce) { .spinner { animation-duration: 2.4s; } }
 
+.status.error { color: var(--warn); font-weight: 700; }
+.note { margin: .5rem 0 0; padding: .6rem .8rem; border-left: 3px solid var(--marker); background: var(--surface); max-width: 40rem; }
+.empty { margin: 1.5rem 0 4rem; max-width: 40rem; }
+.empty h2 { font-size: 1.5rem; margin: 0 0 .4rem; }
+.empty p { margin: 0 0 .4rem; }
+.empty ul { margin: 0; padding-left: 1.2rem; color: var(--muted); }
+.empty li { margin: .2rem 0; }
 .results { list-style: none; margin: 1rem 0 4rem; padding: 0; }
 .card {
   display: grid;

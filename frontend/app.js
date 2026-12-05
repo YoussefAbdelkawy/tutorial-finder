@@ -6,11 +6,18 @@ const hint = document.getElementById("q-hint");
 const status = document.getElementById("status");
 const list = document.getElementById("results");
 const template = document.getElementById("card");
+const note = document.getElementById("note");
+const empty = document.getElementById("empty");
+const SOURCE_NAMES = {
+  hackernews: "Hacker News", stackexchange: "Stack Exchange", web: "Web search", websearch: "Web search",
+  discourse: "Forums", awesome_lists: "Curated lists", devto: "DEV", youtube: "YouTube",
+};
 const HINT = hint.textContent;
 const SLOW_MS = 400; // only show the spinner if the answer isn't instant
 
 function setStatus(text, busy = false) {
   status.replaceChildren();
+  status.classList.remove("error");
   if (busy) {
     const spin = document.createElement("span");
     spin.className = "spinner";
@@ -96,9 +103,29 @@ function card(result) {
   return node;
 }
 
+// Sources that failed this time (not ones that are simply switched off), in plain words.
+function failedSources(sources) {
+  const failed = (sources || []).filter((s) => s.skipped && !s.skipped.startsWith("not configured") && !s.skipped.startsWith("no YouTube key"));
+  return failed.map((s) => SOURCE_NAMES[s.name] || s.name);
+}
+
+function showNote(sources) {
+  const failed = failedSources(sources);
+  note.hidden = !failed.length;
+  if (!failed.length) return;
+  const youtube = failed.includes("YouTube");
+  const others = failed.filter((n) => n !== "YouTube");
+  const parts = [];
+  if (others.length) parts.push(`${others.join(", ")} didn't answer this time, so there may be fewer results.`);
+  if (youtube) parts.push("Video titles and lengths couldn't be loaded from YouTube.");
+  note.textContent = `${parts.join(" ")} Search again in a minute to retry.`;
+}
+
 async function search(query, push = true) {
   button.disabled = true;
   list.replaceChildren();
+  note.hidden = true;
+  empty.hidden = true;
   const slow = setTimeout(() => setStatus("Asking Stack Exchange, Hacker News, forums and curated lists. This can take 20 seconds.", true), SLOW_MS);
   try {
     const response = await fetch(`/api/search?q=${encodeURIComponent(query)}`);
@@ -108,11 +135,17 @@ async function search(query, push = true) {
     if (push) history.pushState({ q: query }, "", `?q=${encodeURIComponent(query)}`);
     document.title = `${query} - Tutorial Finder`;
     const fixed = page.query_fixed && page.query_fixed !== query.trim().toLowerCase() ? ` for "${page.query_fixed}"` : "";
-    setStatus(page.results.length ? `${page.results.length} videos${fixed}, best match first.` : `No recommended videos found${fixed} yet.`);
+    setStatus(page.results.length ? `${page.results.length} videos${fixed}, best match first.` : `No videos found${fixed}.`);
+    showNote(page.sources);
+    empty.hidden = page.results.length > 0;
     list.append(...page.results.map(card));
   } catch (error) {
     clearTimeout(slow);
-    setStatus(`Search failed. ${error.message} Check your connection and try again.`);
+    const offline = error instanceof TypeError; // fetch throws TypeError when the server can't be reached
+    setStatus(offline
+      ? "Can't reach the Tutorial Finder server. Check your internet connection, or that the server is running, then search again."
+      : `Search failed. ${error.message} Search again in a minute.`);
+    status.classList.add("error");
   } finally {
     button.disabled = false;
   }
