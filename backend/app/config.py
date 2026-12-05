@@ -27,6 +27,7 @@ class Settings(BaseSettings):
     anthropic_api_key: str = ""
 
     cache_ttl_seconds: int = 86400
+    transcript_jumps: bool = True  # open top results at the moment the captions match the query
 
 
 @lru_cache

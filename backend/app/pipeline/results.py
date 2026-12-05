@@ -28,6 +28,7 @@ from app.pipeline.search import normalise, run_search
 from app.ranker import MentionIn, VideoIn, rank
 from app.relevance import Embedder, keyword_relevance, score_relevance, video_text
 from app.sources.base import Source
+from app.transcripts import find_moments
 from app.votes import classify_vote
 from app.youtube_links import is_playlist, watch_url
 from app.youtube_meta import fetch_metadata, is_watchable
@@ -35,6 +36,7 @@ from app.youtube_meta import fetch_metadata, is_watchable
 log = logging.getLogger(__name__)
 
 MAX_RESULTS = 30
+TRANSCRIPT_TOP = 3  # look inside the captions of this many top videos
 
 
 @dataclass
@@ -140,6 +142,7 @@ async def find_videos(
     country: str | None = None,
     use_cache: bool = True,
     claude_client=None,
+    transcript_fetcher=None,
 ) -> ResultsPage:
     query_fixed = normalise(query)
     if use_cache:
@@ -192,6 +195,14 @@ async def find_videos(
          for i, v in videos.items()},
         levels=ai.levels if ai is not None else None,
     )[:MAX_RESULTS]
+
+    # Nobody linked a time? Look for the moment in the captions (top few only, it's slow).
+    if settings.transcript_jumps:
+        need = [r.video_id for r in ranked if not is_playlist(r.video_id) and not r.jump_to_s][:TRANSCRIPT_TOP]
+        moments = await find_moments(session, query_fixed, need, transcript_fetcher) if need else {}
+        for r in ranked:
+            if r.video_id in moments:
+                r.jump_to_s = moments[r.video_id]
 
     session.execute(delete(SearchResult).where(SearchResult.search_id == search.id))
     for position, r in enumerate(ranked, start=1):

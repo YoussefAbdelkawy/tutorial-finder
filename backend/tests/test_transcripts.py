@@ -1,0 +1,72 @@
+import asyncio
+import time
+
+import pytest
+from sqlalchemy import create_engine
+from sqlalchemy.orm import Session
+
+from app import transcripts
+from app.db import Base
+from app.transcripts import best_moment, find_moments
+
+
+def segs(*pairs):
+    return [{"s": s, "t": t} for s, t in pairs]
+
+
+TALK = segs((0, "hi everyone welcome back"), (15, "today we look at git"), (60, "first the basics of commits"),
+            (300, "now if you pushed a bad commit"), (310, "you can use git revert to undo it safely"),
+            (400, "thanks for watching"))
+
+
+def test_finds_the_window_with_the_query_words():
+    assert best_moment("git revert a pushed commit", TALK) == 300
+
+
+def test_one_word_query_never_jumps():
+    assert best_moment("git", TALK) is None
+
+
+def test_weak_match_or_start_of_video_gives_no_jump():
+    assert best_moment("docker compose volumes", TALK) is None
+    assert best_moment("welcome git", segs((0, "welcome to git"), (100, "other"))) is None
+
+
+def test_empty_transcript():
+    assert best_moment("git revert", []) is None
+
+
+@pytest.fixture
+def session():
+    engine = create_engine("sqlite://")
+    Base.metadata.create_all(engine)
+    with Session(engine) as s:
+        yield s
+
+
+def test_find_moments_caches_and_survives_failures(session):
+    calls = []
+
+    def fetcher(video_id):
+        calls.append(video_id)
+        if video_id == "broken00000":
+            raise ConnectionError("blocked")
+        return TALK if video_id == "talk0000000" else []
+
+    ids = ["talk0000000", "broken00000", "nocaption00"]
+    assert asyncio.run(find_moments(session, "git revert pushed commit", ids, fetcher)) == {"talk0000000": 300}
+    assert asyncio.run(find_moments(session, "git revert pushed commit", ids, fetcher)) == {"talk0000000": 300}
+    assert calls.count("talk0000000") == 1 and calls.count("nocaption00") == 1  # cached, even "no captions"
+    assert calls.count("broken00000") == 2  # failures aren't cached, so they're retried
+
+
+def test_slow_video_is_skipped(session, monkeypatch):
+    monkeypatch.setattr(transcripts, "PER_VIDEO_TIMEOUT_S", 0.2)
+
+    def slow(video_id):
+        time.sleep(1)
+        return TALK
+
+    start = time.perf_counter()
+    assert asyncio.run(find_moments(session, "git revert pushed commit", ["slow0000000"], slow)) == {}
+    assert time.perf_counter() - start < 1.5

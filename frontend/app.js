@@ -65,7 +65,7 @@ function clock(seconds) {
 function facts(result) {
   const parts = [];
   if (!result.is_playlist && result.duration_s) parts.push(duration(result.duration_s)); // playlists show a count badge instead
-  if (result.jump_to_s) parts.push(`Starts at ${clock(result.jump_to_s)}, where people pointed`);
+  if (result.jump_to_s) parts.push(`Starts at ${clock(result.jump_to_s)}`);
   if (result.published_at) parts.push(new Date(result.published_at).getFullYear().toString());
   if (result.level && result.level !== "unclear") parts.push(result.level[0].toUpperCase() + result.level.slice(1));
   return parts;
