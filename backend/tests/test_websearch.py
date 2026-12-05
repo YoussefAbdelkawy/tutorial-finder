@@ -155,3 +155,34 @@ def test_search_service_error_is_raised_for_the_orchestrator():
 )
 def test_tier_for(url, tier):
     assert tier_for(url) is tier
+
+
+def test_sends_three_phrasings_and_reads_each_page_once():
+    seen = []
+    run(TAVILY, seen=seen)
+    queries = sorted(json.loads(r.content)["query"] for r in seen if r.method == "POST")
+    assert queries == [
+        "best youtube videos to learn learn python",
+        "learn python youtube reddit",
+        "learn python youtube tutorial recommended",
+    ]
+    page_reads = [str(r.url) for r in seen if r.method == "GET"]
+    assert len(page_reads) == len(set(page_reads))  # 3 searches returned the same pages, each downloaded once
+
+
+def test_one_failing_phrasing_does_not_stop_the_others():
+    calls = {"n": 0}
+    base = fake_web([])
+
+    def handler(request):
+        if request.method == "POST":
+            calls["n"] += 1
+            if calls["n"] == 1:
+                return httpx.Response(429)
+        return base(request)
+
+    async def go():
+        async with httpx.AsyncClient(transport=httpx.MockTransport(handler)) as client:
+            return await WebSearchSource(client, TAVILY).search("learn python", TOPIC)
+
+    assert len(asyncio.run(go())) == 4
