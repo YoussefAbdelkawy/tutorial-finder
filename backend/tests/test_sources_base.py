@@ -83,7 +83,7 @@ def test_unknown_topic_falls_back_to_default():
     topics = load_topics()
     assert topics.get("underwater-basket-weaving") is topics.default
     assert topics.get(None) is topics.default
-    assert "stackoverflow" in topics.default.stackexchange_sites
+    assert topics.default.stackexchange_sites == () and not topics.default.tech  # any-subject sources only
 
 
 def test_missing_list_is_taken_from_default_but_empty_list_is_kept():

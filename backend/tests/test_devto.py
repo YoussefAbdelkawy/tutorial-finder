@@ -6,7 +6,7 @@ from app.sources.base import Tier
 from app.sources.devto import DevToSource, tags_for
 from app.topics import Topic
 
-DEVOPS = Topic("devops")
+DEVOPS = Topic("devops", tech=True)
 
 # Shaped like real dev.to API responses (fields trimmed).
 LISTINGS = {

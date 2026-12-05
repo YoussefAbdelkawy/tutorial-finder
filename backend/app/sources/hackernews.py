@@ -36,6 +36,8 @@ class HackerNewsSource(Source):
         self.cache = cache  # a DB session; None means no caching (used in tests)
 
     async def search(self, query: str, topic: Topic) -> list[RawMention]:
+        if not topic.tech:  # a tech community: for golf or ramen it only finds coding videos
+            return []
         query = query.strip()
         if not query:
             return []

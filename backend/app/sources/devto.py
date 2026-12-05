@@ -58,6 +58,8 @@ class DevToSource(Source):
         self.cache = cache
 
     async def search(self, query: str, topic: Topic) -> list[RawMention]:
+        if not topic.tech:  # a tech community: for golf or ramen it only finds coding videos
+            return []
         words = query_words(query)
         tags = tags_for(query, topic)
         if not words or not tags:

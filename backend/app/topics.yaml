@@ -7,19 +7,25 @@
 # awesome_lists:       GitHub lists of good resources: owner/repo (its README) or owner/repo/path/file.md.
 #                      Only lists that actually link YouTube videos are worth adding.
 #
+# tech:               true for programming-like topics: only these search Hacker News and dev.to,
+#                     so "ramen from scratch" doesn't get "build an LLM from scratch".
+#
 # Any topic can leave a list out; it then uses the list from "default".
-# A query that matches no topic uses "default" for everything.
+# A query that matches no topic uses "default": no fixed communities, only what works for any
+# subject (web search, video search, and Stack Exchange sites named after the query's words).
+# A query with a word from tech_words.txt ("regex", "nginx") that matches no topic goes to "programming".
 
 default:
-  stackexchange_sites: [stackoverflow]
-  subreddits: [learnprogramming, youtube]
-  discourse_forums: [https://forum.freecodecamp.org]
-  awesome_lists: [EbookFoundation/free-programming-books/courses/free-courses-en.md, Developer-Y/cs-video-courses]
+  stackexchange_sites: []
+  subreddits: []
+  discourse_forums: []
+  awesome_lists: []
 
 topics:
   # First on purpose: a tie goes to the topic listed first, so "how to make a chess app" is about
   # building an app, not about chess.
   programming:
+    tech: true
     keywords: [app, apps, website, site, full stack, fullstack, backend, frontend, api, code, coding, programming,
                rust, java, golang, c++, android, ios, flutter, swift, kotlin, game dev, unity, godot, system design]
     stackexchange_sites: [stackoverflow, softwareengineering, gamedev]
@@ -28,6 +34,7 @@ topics:
     awesome_lists: [EbookFoundation/free-programming-books/courses/free-courses-en.md, practical-tutorials/project-based-learning]
 
   python:
+    tech: true
     keywords: [python, django, flask, fastapi, pandas, numpy, pip, pytest]
     stackexchange_sites: [stackoverflow, datascience]
     subreddits: [learnpython, python]
@@ -35,6 +42,7 @@ topics:
     awesome_lists: [EbookFoundation/free-programming-books/courses/free-courses-en.md, Developer-Y/cs-video-courses]
 
   web:
+    tech: true
     keywords: [javascript, js, typescript, react, vue, angular, html, css, node, nextjs, web]
     stackexchange_sites: [stackoverflow, webmasters]
     subreddits: [webdev, learnjavascript, reactjs]
@@ -42,6 +50,7 @@ topics:
     awesome_lists: [EbookFoundation/free-programming-books/courses/free-courses-en.md, practical-tutorials/project-based-learning]
 
   devops:
+    tech: true
     keywords: [git, github, docker, kubernetes, linux, bash, terminal, ci, aws, nginx]
     stackexchange_sites: [stackoverflow, serverfault, unix, devops]
     subreddits: [devops, docker, git, linux4noobs]
@@ -49,6 +58,7 @@ topics:
     awesome_lists: [EbookFoundation/free-programming-books/courses/free-courses-en.md, veggiemonk/awesome-docker, dictcp/awesome-git]
 
   data:
+    tech: true
     keywords: [sql, postgres, database, machine learning, ml, data science, statistics, ai, neural]
     stackexchange_sites: [stackoverflow, datascience, stats, dba]
     subreddits: [learnmachinelearning, datascience, SQL]
@@ -56,6 +66,7 @@ topics:
     awesome_lists: [Developer-Y/cs-video-courses, EbookFoundation/free-programming-books/courses/free-courses-en.md]
 
   math:
+    tech: true
     keywords: [math, calculus, algebra, linear algebra, probability, geometry, proof]
     stackexchange_sites: [math]
     subreddits: [learnmath, math]
@@ -76,13 +87,14 @@ topics:
     awesome_lists: []
 
   cooking:
-    keywords: [cook, cooking, recipe, bake, baking, knife, bread]
+    keywords: [cook, cooking, recipe, recipes, bake, baking, knife, bread, sourdough, ramen, noodles, pasta, steak, meal, chef, kitchen]
     stackexchange_sites: [cooking]
     subreddits: [Cooking, AskCulinary, Breadit]
     discourse_forums: []
     awesome_lists: []
 
   design:
+    tech: true
     keywords: [figma, design, ui, ux, photoshop, illustrator, blender, drawing]
     stackexchange_sites: [graphicdesign, ux, blender]
     subreddits: [graphic_design, UI_Design, blender, learnart]
@@ -125,7 +137,7 @@ topics:
     awesome_lists: []
 
   languages:
-    keywords: [japanese, spanish, french, german, korean, chinese, mandarin, hangul, grammar, pronunciation, vocabulary]
+    keywords: [language, languages, fluent, fluency, japanese, spanish, french, german, korean, chinese, mandarin, hangul, grammar, pronunciation, vocabulary]
     stackexchange_sites: [japanese, spanish, french, german, korean, chinese, languagelearning]
     subreddits: [languagelearning, LearnJapanese, Spanish, French]
     discourse_forums: []
@@ -139,6 +151,7 @@ topics:
     awesome_lists: []
 
   science:
+    tech: true
     keywords: [physics, quantum, chemistry, biology, vaccine, vaccines, astronomy, evolution]
     stackexchange_sites: [physics, chemistry, biology, astronomy]
     subreddits: [askscience, Physics, chemistry]
