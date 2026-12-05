@@ -17,6 +17,16 @@ default:
   awesome_lists: [EbookFoundation/free-programming-books/courses/free-courses-en.md, Developer-Y/cs-video-courses]
 
 topics:
+  # First on purpose: a tie goes to the topic listed first, so "how to make a chess app" is about
+  # building an app, not about chess.
+  programming:
+    keywords: [app, apps, website, site, full stack, fullstack, backend, frontend, api, code, coding, programming,
+               rust, java, golang, c++, android, ios, flutter, swift, kotlin, game dev, unity, godot, system design]
+    stackexchange_sites: [stackoverflow, softwareengineering, gamedev]
+    subreddits: [learnprogramming, webdev, gamedev]
+    discourse_forums: [https://forum.freecodecamp.org]
+    awesome_lists: [EbookFoundation/free-programming-books/courses/free-courses-en.md, practical-tutorials/project-based-learning]
+
   python:
     keywords: [python, django, flask, fastapi, pandas, numpy, pip, pytest]
     stackexchange_sites: [stackoverflow, datascience]
@@ -77,4 +87,67 @@ topics:
     stackexchange_sites: [graphicdesign, ux, blender]
     subreddits: [graphic_design, UI_Design, blender, learnart]
     discourse_forums: [https://blenderartists.org]
+    awesome_lists: []
+
+  anime:
+    keywords: [anime, manga, isekai, shonen, shounen, shojo, seinen, studio ghibli, one piece, naruto]
+    stackexchange_sites: [anime]
+    subreddits: [anime, Animesuggest, manga]
+    discourse_forums: []
+    awesome_lists: []
+
+  chess:
+    keywords: [chess, elo, opening, openings, endgame, gambit, lichess, fide, checkmate]
+    stackexchange_sites: [chess]
+    subreddits: [chessbeginners, chess]
+    discourse_forums: []
+    awesome_lists: []
+
+  books:
+    keywords: [book, books, novel, novels, reading, literature, fiction, fantasy books, poetry]
+    stackexchange_sites: [literature, writing]
+    subreddits: [suggestmeabook, books, Fantasy, writing]
+    discourse_forums: []
+    awesome_lists: []
+
+  golf:
+    keywords: [golf, golfing, putting, putt, slice, chipping, driver swing, handicap]
+    stackexchange_sites: [sports]
+    subreddits: [golf, golftips]
+    discourse_forums: []
+    awesome_lists: []
+
+  fitness:
+    keywords: [workout, gym, strength, squat, deadlift, pull up, push up, running, yoga, fitness, calisthenics]
+    stackexchange_sites: [fitness]
+    subreddits: [Fitness, bodyweightfitness, running, yoga]
+    discourse_forums: []
+    awesome_lists: []
+
+  languages:
+    keywords: [japanese, spanish, french, german, korean, chinese, mandarin, hangul, grammar, pronunciation, vocabulary]
+    stackexchange_sites: [japanese, spanish, french, german, korean, chinese, languagelearning]
+    subreddits: [languagelearning, LearnJapanese, Spanish, French]
+    discourse_forums: []
+    awesome_lists: []
+
+  gaming:
+    keywords: [game, gaming, minecraft, elden ring, speedrun, valorant, league of legends, fortnite]
+    stackexchange_sites: [gaming]
+    subreddits: [gaming, patientgamers]
+    discourse_forums: []
+    awesome_lists: []
+
+  science:
+    keywords: [physics, quantum, chemistry, biology, vaccine, vaccines, astronomy, evolution]
+    stackexchange_sites: [physics, chemistry, biology, astronomy]
+    subreddits: [askscience, Physics, chemistry]
+    discourse_forums: []
+    awesome_lists: [Developer-Y/cs-video-courses]
+
+  crafts:
+    keywords: [woodworking, knitting, crochet, sewing, watercolor, painting, pottery, photography, rubik's cube]
+    stackexchange_sites: [woodworking, crafts, photo, diy]
+    subreddits: [woodworking, knitting, Watercolor, photography, Cubers]
+    discourse_forums: []
     awesome_lists: []
