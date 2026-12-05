@@ -1,0 +1,60 @@
+"""Fix typos in search queries with symspellpy (free, runs locally, no API).
+
+    fix_query("pyhton decoratrs") -> "python decorators"
+
+Rules, so we don't "fix" what isn't broken:
+  - Each word is checked on its own. A word that is in the English dictionary,
+    in tech_words.txt, or a topic keyword is kept as typed.
+  - Words with digits or symbols (python3, c++, node.js) are kept.
+  - A query with non-English letters (é, ñ, Arabic, Chinese...) is returned
+    unchanged: the dictionary is English only, and guessing would make it worse.
+  - Short words (4 letters or fewer) may change by 1 letter at most, longer
+    words by 2. If no close word exists, the word is kept.
+The dictionary loads once, the first time it's needed (about 2 seconds).
+"""
+
+import importlib.resources
+import re
+from functools import lru_cache
+from pathlib import Path
+
+from symspellpy import SymSpell, Verbosity
+
+from app.topics import load_topics
+
+TECH_WORDS_FILE = Path(__file__).with_name("tech_words.txt")
+
+
+@lru_cache
+def _speller() -> tuple[SymSpell, frozenset[str]]:
+    speller = SymSpell(max_dictionary_edit_distance=2)
+    speller.load_dictionary(str(importlib.resources.files("symspellpy") / "frequency_dictionary_en_82_765.txt"), 0, 1)
+    protected = set()
+    for line in TECH_WORDS_FILE.read_text(encoding="utf-8").splitlines():
+        if line.strip() and not line.startswith("#"):
+            protected.add(line.strip().lower())
+    for topic in load_topics().topics.values():
+        for keyword in topic.keywords:
+            protected.update(keyword.split())
+    for word in protected:  # known to the speller, so neighbours can be corrected towards them
+        speller.create_dictionary_entry(word, 10_000_000)
+    return speller, frozenset(protected)
+
+
+def fix_query(query: str) -> str:
+    """Return the query with obvious typos fixed, lowercase, single-spaced."""
+    query = re.sub(r"\s+", " ", query).strip().lower()
+    if not query or any(ord(ch) > 127 and ch.isalpha() for ch in query):
+        return query
+    speller, protected = _speller()
+    words = speller.words
+    out = []
+    for token in query.split(" "):
+        # Keep words with digits or symbols (python3, c++, node.js, stand-up) and 1-letter words.
+        if len(token) < 2 or not token.isalpha() or token in protected or token in words:
+            out.append(token)
+            continue
+        distance = 1 if len(token) <= 4 else 2
+        suggestions = speller.lookup(token, Verbosity.TOP, max_edit_distance=distance)
+        out.append(suggestions[0].term if suggestions else token)
+    return " ".join(out)
