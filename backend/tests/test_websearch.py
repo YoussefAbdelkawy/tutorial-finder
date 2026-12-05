@@ -1,0 +1,157 @@
+import asyncio
+import json
+
+import httpx
+import pytest
+
+from app.config import Settings
+from app.sources.base import Tier
+from app.sources.websearch import WebSearchSource, tier_for
+from app.topics import Topic
+
+TOPIC = Topic("python")
+
+TAVILY_RESPONSE = {
+    "results": [
+        {"url": "https://realpython.com/best-python-videos/", "title": "Best Python videos",
+         "content": "Our favourite free courses for beginners."},
+        {"url": "https://www.reddit.com/r/learnpython/comments/abc/best_video/", "title": "Best video to learn Python?",
+         "content": "Corey Schafer, start here: https://youtu.be/kJQP7kiw5Fk"},
+        {"url": "https://www.youtube.com/watch?v=dQw4w9WgXcQ", "title": "A video, not a recommendation",
+         "content": ""},
+        {"url": "https://cs.stanford.edu/python-notes", "title": "CS notes", "content": "Lecture notes."},
+        {"url": "https://broken.example.com/post", "title": "Down", "content": ""},
+    ]
+}
+SERPER_RESPONSE = {
+    "organic": [
+        {"link": "https://realpython.com/best-python-videos/", "title": "Best Python videos", "snippet": "Free courses."}
+    ]
+}
+REALPYTHON_HTML = """<html><body><h1>Best Python videos</h1>
+<p>For complete beginners, this course is the one we recommend most:
+<a href="https://www.youtube.com/watch?v=rfscVS0vtbw&amp;t=60s">Python for Beginners</a></p>
+<iframe src="https://www.youtube.com/embed/8JJ101D3knE"></iframe>
+<p>Same course again: https://youtu.be/rfscVS0vtbw</p></body></html>"""
+STANFORD_HTML = '<p>Lecture 1: <a href="https://youtu.be/SWYqp7iY_Tc">watch</a></p>'
+
+
+def fake_web(requests_seen):
+    def handler(request: httpx.Request) -> httpx.Response:
+        requests_seen.append(request)
+        url = str(request.url)
+        if url.startswith("https://api.tavily.com"):
+            return httpx.Response(200, json=TAVILY_RESPONSE)
+        if url.startswith("https://google.serper.dev"):
+            return httpx.Response(200, json=SERPER_RESPONSE)
+        if "realpython.com" in url:
+            return httpx.Response(200, text=REALPYTHON_HTML, headers={"content-type": "text/html"})
+        if "stanford.edu" in url:
+            return httpx.Response(200, text=STANFORD_HTML, headers={"content-type": "text/html; charset=utf-8"})
+        if "broken.example.com" in url:
+            return httpx.Response(500)
+        raise AssertionError(f"unexpected request to {url}")
+
+    return handler
+
+
+def run(settings, query="learn python", seen=None):
+    seen = [] if seen is None else seen
+
+    async def go():
+        async with httpx.AsyncClient(transport=httpx.MockTransport(fake_web(seen))) as client:
+            return await WebSearchSource(client, settings).search(query, TOPIC)
+
+    return asyncio.run(go())
+
+
+TAVILY = Settings(_env_file=None, tavily_api_key="tvly-test")
+SERPER = Settings(_env_file=None, serper_api_key="serper-test")
+NO_KEYS = Settings(_env_file=None)
+
+
+def test_returns_article_and_forum_mentions():
+    mentions = run(TAVILY)
+    got = [(m.video_id, m.site, m.tier) for m in mentions]
+    assert got == [
+        ("rfscVS0vtbw", "realpython.com", Tier.ARTICLE),
+        ("8JJ101D3knE", "realpython.com", Tier.ARTICLE),
+        ("kJQP7kiw5Fk", "reddit.com", Tier.VOTED),
+        ("SWYqp7iY_Tc", "cs.stanford.edu", Tier.CURATED),
+    ]
+
+
+def test_page_mentions_keep_start_time_and_nearby_text():
+    first = run(TAVILY)[0]
+    assert first.start_s == 60
+    assert first.text_snippet.startswith("[Best Python videos]")
+    assert "recommend most" in first.text_snippet
+
+
+def test_skips_youtube_results_and_never_downloads_reddit():
+    seen = []
+    mentions = run(TAVILY, seen=seen)
+    assert "dQw4w9WgXcQ" not in {m.video_id for m in mentions}
+    downloaded = [str(r.url) for r in seen if r.method == "GET"]
+    assert not any("reddit.com" in u or "youtube.com" in u for u in downloaded)
+
+
+def test_a_broken_page_does_not_stop_the_others():
+    assert len(run(TAVILY)) == 4  # broken.example.com returned 500
+
+
+def test_tavily_request_shape():
+    seen = []
+    run(TAVILY, seen=seen)
+    search = seen[0]
+    assert search.headers["authorization"] == "Bearer tvly-test"
+    body = json.loads(search.content)
+    assert body["query"] == "learn python youtube tutorial recommended"
+    assert "youtube.com" in body["exclude_domains"]
+
+
+def test_uses_serper_when_only_serper_key_is_set():
+    seen = []
+    mentions = run(SERPER, seen=seen)
+    assert str(seen[0].url) == "https://google.serper.dev/search"
+    assert seen[0].headers["x-api-key"] == "serper-test"
+    assert {m.video_id for m in mentions} == {"rfscVS0vtbw", "8JJ101D3knE"}
+
+
+def test_tavily_wins_when_both_keys_are_set():
+    both = Settings(_env_file=None, tavily_api_key="t", serper_api_key="s")
+    seen = []
+    run(both, seen=seen)
+    assert str(seen[0].url).startswith("https://api.tavily.com")
+
+
+def test_without_keys_source_is_skipped_not_an_error():
+    source = WebSearchSource(httpx.AsyncClient(), NO_KEYS)
+    assert not source.is_configured(NO_KEYS)
+    assert run(NO_KEYS) == []  # and it makes no request (the fake server would fail on one)
+
+
+def test_search_service_error_is_raised_for_the_orchestrator():
+    async def go():
+        transport = httpx.MockTransport(lambda r: httpx.Response(401))
+        async with httpx.AsyncClient(transport=transport) as client:
+            return await WebSearchSource(client, TAVILY).search("x", TOPIC)
+
+    with pytest.raises(httpx.HTTPStatusError):
+        asyncio.run(go())
+
+
+@pytest.mark.parametrize(
+    ("url", "tier"),
+    [
+        ("https://www.reddit.com/r/x", Tier.VOTED),
+        ("https://forum.freecodecamp.org/t/1", Tier.VOTED),
+        ("https://math.stackexchange.com/q/1", Tier.VOTED),
+        ("https://ocw.mit.edu/courses", Tier.CURATED),
+        ("https://www.ox.ac.uk/notes", Tier.CURATED),
+        ("https://dev.to/someone/post", Tier.ARTICLE),
+        ("https://notreddit.com/x", Tier.ARTICLE),
+    ],
+)
+def test_tier_for(url, tier):
+    assert tier_for(url) is tier
