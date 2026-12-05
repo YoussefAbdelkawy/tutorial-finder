@@ -33,6 +33,8 @@ MAX_TAGS = 3
 ARTICLES_PER_TAG = 30
 MAX_ARTICLES = 6
 SNIPPET_CHARS = 500
+MAX_PARALLEL = 2  # article reads at once
+MAX_RETRY_WAIT = 3.0  # seconds
 
 
 def tags_for(query: str, topic: Topic) -> list[str]:
@@ -61,10 +63,13 @@ class DevToSource(Source):
         if not words or not tags:
             return []
 
-        listings = await asyncio.gather(
-            *(self._get("/articles", {"tag": tag, "top": 365, "per_page": ARTICLES_PER_TAG}) for tag in tags),
-            return_exceptions=True,
-        )
+        # One tag at a time: dev.to answers bursts of requests with 429 Too Many Requests.
+        listings = []
+        for tag in tags:
+            try:
+                listings.append(await self._get("/articles", {"tag": tag, "top": 365, "per_page": ARTICLES_PER_TAG}))
+            except Exception as error:  # noqa: BLE001 - one bad tag must not stop the others
+                listings.append(error)
         articles: dict[int, dict] = {}
         for tag, listing in zip(tags, listings):
             if isinstance(listing, Exception):
@@ -78,7 +83,13 @@ class DevToSource(Source):
             key=lambda a: (_overlap(a, words), a.get("public_reactions_count") or 0),
             reverse=True,
         )[:MAX_ARTICLES]
-        bodies = await asyncio.gather(*(self._get(f"/articles/{a['id']}", {}) for a in best), return_exceptions=True)
+        limit = asyncio.Semaphore(MAX_PARALLEL)
+
+        async def read(article_id: int):
+            async with limit:
+                return await self._get(f"/articles/{article_id}", {})
+
+        bodies = await asyncio.gather(*(read(a["id"]) for a in best), return_exceptions=True)
 
         mentions: list[RawMention] = []
         for summary, full in zip(best, bodies):
@@ -92,6 +103,9 @@ class DevToSource(Source):
     async def _get(self, path: str, params: dict):
         async def call():
             response = await self.client.get(API + path, params=params, timeout=15)
+            if response.status_code == 429:  # rate limited: wait as asked (at most a few seconds) and try once more
+                await asyncio.sleep(_retry_after(response))
+                response = await self.client.get(API + path, params=params, timeout=15)
             response.raise_for_status()
             return response.json()
 
@@ -124,6 +138,13 @@ class DevToSource(Source):
                 )
             )
         return mentions
+
+
+def _retry_after(response: httpx.Response) -> float:
+    try:
+        return min(float(response.headers.get("retry-after", 1)), MAX_RETRY_WAIT)
+    except ValueError:
+        return 1.0
 
 
 def _overlap(article: dict, words: set[str]) -> int:

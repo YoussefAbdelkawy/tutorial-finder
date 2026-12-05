@@ -14,6 +14,7 @@ or in the headings above it (so every line under "### Python" matches "python").
 """
 
 import asyncio
+import html
 import logging
 import re
 
@@ -41,7 +42,7 @@ _LINK_TEXT_RE = re.compile(r"\[([^\]]+)\]\([^)]*\)")  # [text](url) -> text
 def _clean(markdown: str) -> str:
     text = _LINK_TEXT_RE.sub(r"\1", markdown)
     text = re.sub(r"<[^>]+>|[*_`\\]", "", text)
-    return re.sub(r"\s+", " ", text).strip(" -")
+    return re.sub(r"\s+", " ", html.unescape(text)).strip(" -")
 
 
 class AwesomeListsSource(Source):

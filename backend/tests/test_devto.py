@@ -97,3 +97,41 @@ def test_filler_only_query_makes_no_request():
         raise AssertionError("should not be called")
 
     assert run("learn the basics", topic=Topic("default"), handler=handler) == []
+
+
+def test_rate_limited_request_is_retried_once(monkeypatch):
+    monkeypatch.setattr("app.sources.devto.asyncio.sleep", _no_sleep)
+    hits = {"docker": 0}
+
+    def handler(request):
+        if request.url.params.get("tag") == "docker":
+            hits["docker"] += 1
+            if hits["docker"] == 1:
+                return httpx.Response(429, headers={"retry-after": "30"})
+        return fake_devto(request)
+
+    assert len(run("docker compose", handler=handler)) == 2
+    assert hits["docker"] == 2
+
+
+def test_tags_are_requested_one_at_a_time():
+    in_flight, most = 0, 0
+
+    async def handler(request):
+        nonlocal in_flight, most
+        in_flight += 1
+        most = max(most, in_flight)
+        await asyncio.sleep(0)  # let other requests start, if the source allowed them
+        in_flight -= 1
+        return fake_devto(request)
+
+    async def go():
+        async with httpx.AsyncClient(transport=httpx.MockTransport(handler)) as client:
+            return await DevToSource(client).search("docker compose", DEVOPS)
+
+    asyncio.run(go())
+    assert most <= 2  # never more than 2 requests at once
+
+
+async def _no_sleep(seconds):
+    """Stands in for asyncio.sleep so the retry test doesn't wait."""
