@@ -1,0 +1,86 @@
+import asyncio
+from pathlib import Path
+
+import httpx
+import pytest
+
+from app.sources.awesome_lists import AwesomeListsSource, query_words
+from app.sources.base import Tier
+from app.topics import Topic
+
+# A real excerpt of free-programming-books/courses/free-courses-en.md, plus a Django and a Rust line.
+EXCERPT = (Path(__file__).parent / "fixtures" / "awesome_free_courses_excerpt.md").read_text(encoding="utf-8")
+LIST = "EbookFoundation/free-programming-books/courses/free-courses-en.md"
+RAW = "https://raw.githubusercontent.com/EbookFoundation/free-programming-books/HEAD/courses/free-courses-en.md"
+
+
+def fake_github(request: httpx.Request) -> httpx.Response:
+    url = str(request.url)
+    if url == RAW:
+        return httpx.Response(200, text=EXCERPT)
+    if url == "https://raw.githubusercontent.com/someone/awesome-x/HEAD/readme.md":
+        return httpx.Response(200, text="## Xylophone\n- [Xylophone basics](https://youtu.be/kJQP7kiw5Fk)\n")
+    if "awesome-x" in url or "missing" in url:
+        return httpx.Response(404)
+    if "down" in url:
+        return httpx.Response(503)
+    raise AssertionError(f"unexpected request to {url}")
+
+
+def run(query, lists=(LIST,), handler=fake_github):
+    async def go():
+        async with httpx.AsyncClient(transport=httpx.MockTransport(handler)) as client:
+            return await AwesomeListsSource(client).search(query, Topic("t", awesome_lists=tuple(lists)))
+
+    return asyncio.run(go())
+
+
+def test_learn_python_finds_videos_from_the_python_section():
+    mentions = run("learn python")
+    assert [m.video_id for m in mentions] == ["PXMJ6FS7llk", "f79MRyMsjrQ", "e1IyzVyrLSU"]
+    first = mentions[0]
+    assert first.tier is Tier.CURATED and first.site == "github.com/EbookFoundation/free-programming-books"
+    assert first.text_snippet == "[Python] Automate with Python - Full course for Beginners - FreeCodeCamp"
+    assert first.url.startswith("https://github.com/EbookFoundation/free-programming-books/blob/HEAD/courses/")
+    assert first.url.endswith("#L16")
+
+
+def test_sub_headings_keep_the_parent_heading():
+    django = run("python")[-1]
+    assert django.text_snippet == "[Python > Django] Django Crash Course - Traversy Media"
+    assert django.start_s == 120
+
+
+def test_word_in_the_line_matches_outside_its_section():
+    assert [m.video_id for m in run("django")] == ["e1IyzVyrLSU"]
+
+
+def test_playlists_and_other_sections_are_left_out():
+    ids = [m.video_id for m in run("git merge conflict")]
+    assert ids == ["apGV9Kg7ics", "8JJ101D3knE"]  # the two playlist links are not single videos
+    assert "5C_HPTJg5ek" not in ids  # Rust
+
+
+def test_filler_words_alone_match_nothing():
+    assert query_words("learn the best tutorial for beginners") == set()
+    assert run("learn the best tutorial for beginners") == []
+
+
+def test_word_match_is_whole_word():
+    assert run("rus") == []  # not "Rust"
+    assert query_words("C++ and C#") == {"c++", "c#"}
+
+
+def test_repo_without_path_reads_its_readme_trying_lowercase_names():
+    assert [m.video_id for m in run("xylophone", lists=["someone/awesome-x"])] == ["kJQP7kiw5Fk"]
+
+
+def test_missing_or_broken_list_is_skipped(caplog):
+    mentions = run("python", lists=["nobody/missing", "nobody/down/list.md", LIST])
+    assert len(mentions) == 3
+    assert "skipped nobody/missing" in caplog.text and "skipped nobody/down/list.md" in caplog.text
+
+
+@pytest.mark.parametrize("lists", [(), ("nobody/missing",)])
+def test_no_lists_returns_empty(lists):
+    assert run("python", lists=lists) == []
