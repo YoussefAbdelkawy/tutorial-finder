@@ -19,3 +19,40 @@ def test_real_map_detects_new_topics(query, topic):
     from app.topics import load_topics
 
     assert load_topics().detect(query).name == topic
+
+
+@pytest.mark.parametrize(
+    ("query", "topic", "tech"),
+    [
+        ("how to make ramen from scratch", "cooking", False),  # was getting "build an LLM from scratch"
+        ("how to learn a language fast", "languages", False),  # was getting large language models
+        ("regex for email validation", "programming", True),  # no topic keyword, but a tech word
+        ("gardening for beginners", "default", False),
+    ],
+)
+def test_coding_communities_only_for_tech_queries(query, topic, tech):
+    from app.topics import load_topics
+
+    found = load_topics().detect(query)
+    assert (found.name, found.tech) == (topic, tech)
+
+
+def test_hacker_news_and_devto_skip_non_tech_topics():
+    import asyncio
+
+    import httpx
+
+    from app.sources.devto import DevToSource
+    from app.sources.hackernews import HackerNewsSource
+    from app.topics import Topic
+
+    def handler(request):
+        raise AssertionError("no request for a non-tech topic")
+
+    async def go():
+        async with httpx.AsyncClient(transport=httpx.MockTransport(handler)) as client:
+            golf = Topic("golf")
+            return await HackerNewsSource(client).search("putting tips", golf) + await DevToSource(client).search(
+                "putting tips", golf)
+
+    assert asyncio.run(go()) == []
