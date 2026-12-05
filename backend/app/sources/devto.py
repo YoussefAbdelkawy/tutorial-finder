@@ -29,11 +29,11 @@ from app.youtube_links import extract_video_links
 log = logging.getLogger(__name__)
 
 API = "https://dev.to/api"
-MAX_TAGS = 3
+MAX_TAGS = 2
 ARTICLES_PER_TAG = 30
-MAX_ARTICLES = 6
+MAX_ARTICLES = 4
 SNIPPET_CHARS = 500
-MAX_PARALLEL = 2  # article reads at once
+MAX_PARALLEL = 1  # article reads at once (dev.to rate-limits per IP)
 MAX_RETRY_WAIT = 3.0  # seconds
 
 
@@ -68,10 +68,15 @@ class DevToSource(Source):
         for tag in tags:
             try:
                 listings.append(await self._get("/articles", {"tag": tag, "top": 365, "per_page": ARTICLES_PER_TAG}))
+            except httpx.HTTPStatusError as error:
+                listings.append(error)
+                if error.response.status_code == 429:
+                    log.warning("devto: rate limited, skipping the remaining tags")
+                    break
             except Exception as error:  # noqa: BLE001 - one bad tag must not stop the others
                 listings.append(error)
         articles: dict[int, dict] = {}
-        for tag, listing in zip(tags, listings):
+        for tag, listing in zip(tags, listings):  # zip stops early if we gave up after a 429
             if isinstance(listing, Exception):
                 log.warning("devto: skipped tag %s: %r", tag, listing)
                 continue
@@ -94,7 +99,7 @@ class DevToSource(Source):
         mentions: list[RawMention] = []
         for summary, full in zip(best, bodies):
             if isinstance(full, Exception):
-                log.info("devto: couldn't read article %s: %r", summary["id"], full)
+                log.warning("devto: couldn't read article %s: %r", summary["id"], full)
                 continue
             mentions += self._mentions(full)
         log.info("devto: %d mentions for %r from tags %s", len(mentions), query, tags)

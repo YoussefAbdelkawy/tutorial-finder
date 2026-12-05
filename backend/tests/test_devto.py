@@ -74,9 +74,10 @@ def test_unrelated_popular_articles_are_not_read():
 
 
 def test_tags_come_from_query_words_then_topic():
-    assert tags_for("learn Docker compose", DEVOPS) == ["docker", "compose", "devops"]
+    assert tags_for("learn Docker compose", DEVOPS) == ["docker", "compose"]
+    assert tags_for("how to make sourdough bread", Topic("cooking")) == ["sourdough", "bread"]
     assert tags_for("node.js streams", Topic("default")) == ["nodejs", "streams"]
-    assert tags_for("a b c d e f python rust go java", DEVOPS)[:3] == ["python", "rust", "go"]
+    assert tags_for("a b c d e f python rust go java", DEVOPS) == ["python", "rust"]
 
 
 def test_missing_article_and_failing_tag_are_skipped():
@@ -135,3 +136,17 @@ def test_tags_are_requested_one_at_a_time():
 
 async def _no_sleep(seconds):
     """Stands in for asyncio.sleep so the retry test doesn't wait."""
+
+
+def test_gives_up_on_remaining_tags_after_a_second_429(monkeypatch):
+    monkeypatch.setattr("app.sources.devto.asyncio.sleep", _no_sleep)
+    tags = []
+
+    def handler(request):
+        if request.url.path == "/api/articles":
+            tags.append(request.url.params["tag"])
+            return httpx.Response(429)
+        return fake_devto(request)
+
+    assert run("docker compose", handler=handler) == []
+    assert tags == ["docker", "docker"]  # one retry, then compose is never asked for
