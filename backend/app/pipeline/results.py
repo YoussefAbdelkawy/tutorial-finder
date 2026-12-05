@@ -14,6 +14,7 @@ Steps:
 """
 
 import logging
+import time
 from dataclasses import asdict, dataclass, field
 from datetime import UTC, datetime, timedelta
 
@@ -48,6 +49,7 @@ class ResultsPage:
     cached: bool
     results: list[dict] = field(default_factory=list)
     sources: list[dict] = field(default_factory=list)  # which sources ran or were skipped, and why
+    timings: dict[str, float] = field(default_factory=dict)  # seconds per step, to see what's slow
 
     def to_dict(self) -> dict:
         return asdict(self)
@@ -158,7 +160,17 @@ async def find_videos(
             return ResultsPage(cached.id, query, query_fixed, cached.topic, True,
                                load_results(session, cached, country), cached.sources_used or [])
 
+    timings: dict[str, float] = {}
+    clock = time.perf_counter()
+
+    def lap(step: str) -> None:
+        nonlocal clock
+        now = time.perf_counter()
+        timings[step] = round(now - clock, 2)
+        clock = now
+
     outcome = await run_search(session, query, client=client, settings=settings, sources=sources)
+    lap("sources")
     search = session.get(Search, outcome.search_id)
     mentions = list(session.scalars(
         select(Mention).join(SearchMention, SearchMention.mention_id == Mention.id)
@@ -167,6 +179,7 @@ async def find_videos(
     ids = list(dict.fromkeys(m.video_id for m in mentions))
 
     videos = await _video_rows(session, client, settings, ids, search)
+    lap("youtube_details")
 
     # Optional Claude mode (AI_MODE=claude): None whenever it's off or fails, so the rules run.
     ai = await claude_mode.label(
@@ -202,6 +215,7 @@ async def find_videos(
          for i, v in videos.items()},
         levels=ai.levels if ai is not None else None,
     )[:MAX_RESULTS]
+    lap("scoring")
 
     # Nobody linked a time? Look for the moment in the captions (top few only, it's slow).
     if settings.transcript_jumps:
@@ -210,6 +224,7 @@ async def find_videos(
         for r in ranked:
             if r.video_id in moments:
                 r.jump_to_s = moments[r.video_id]
+        lap("captions")
 
     session.execute(delete(SearchResult).where(SearchResult.search_id == search.id))
     for position, r in enumerate(ranked, start=1):
@@ -221,9 +236,13 @@ async def find_videos(
             warnings=r.warnings, jump_to_s=None if is_playlist(r.video_id) else r.jump_to_s,
         ))
     session.commit()
-    log.info("search %s %r: %d mentions, %d videos, %d ranked", search.id, query, len(mentions), len(ids), len(ranked))
-    return ResultsPage(search.id, query, query_fixed, search.topic, False, load_results(session, search, country),
+    page = ResultsPage(search.id, query, query_fixed, search.topic, False, load_results(session, search, country),
                        search.sources_used or [])
+    lap("save")
+    page.timings = timings
+    log.info("search %s %r: %d mentions, %d videos, %d ranked, seconds %s",
+             search.id, query, len(mentions), len(ids), len(ranked), timings)
+    return page
 
 
 async def _video_rows(

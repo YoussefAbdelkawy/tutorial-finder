@@ -44,7 +44,8 @@ async def warm(queries: list[str], fresh: bool) -> list[tuple[str, int, float]]:
             took = time.perf_counter() - start
             failed = [s["name"] for s in page.sources if s.get("skipped") and not s["skipped"].startswith("not configured")]
             print(f"\n{query!r}: {len(page.results)} results in {took:.1f}s"
-                  f"{' (cached)' if page.cached else ''}{f', failed: {failed}' if failed else ''}")
+                  f"{' (cached)' if page.cached else ''}{f', failed: {failed}' if failed else ''}"
+                  f"{f'  steps: {page.timings}' if page.timings else ''}")
             for r in page.results[:3]:
                 print(f"  {r['rank']}. {r['title'] or r['video_id']}  [{r['level']}]\n     {r['why']}  {r['url']}")
             summary.append((query, len(page.results), took))
