@@ -10,3 +10,23 @@ def html_to_text(markup: str | None) -> str:
         return ""
     text = re.sub(r"<[^>]+>", " ", markup)
     return re.sub(r"\s+", " ", html.unescape(text)).strip()
+
+
+# Words that say nothing about the subject, so they don't make a line match.
+STOPWORDS = {
+    "a", "an", "and", "the", "for", "of", "to", "in", "on", "with", "how", "what", "why", "is", "are", "do",
+    "i", "my", "me", "you", "your", "it", "from", "best", "good", "learn", "learning", "tutorial", "tutorials",
+    "course", "courses", "video", "videos", "guide", "beginner", "beginners", "intro", "introduction", "basics",
+    "basic", "advanced", "intermediate", "full", "complete", "free", "easy", "start", "started", "getting",
+}
+
+
+def query_words(query: str) -> set[str]:
+    """The words in a query that name its subject, e.g. "learn Python for beginners" -> {"python"}."""
+    return {w for w in re.findall(r"[a-z0-9+#.]+", query.lower()) if len(w) > 1 and w not in STOPWORDS}
+
+
+def has_word(text: str, words: set[str]) -> bool:
+    """True if any of the words appears in text as a whole word ("rus" does not match "Rust")."""
+    lower = text.lower()
+    return any(re.search(rf"(?<![a-z0-9]){re.escape(w)}(?![a-z0-9])", lower) for w in words)

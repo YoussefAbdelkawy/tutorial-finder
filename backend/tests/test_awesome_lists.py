@@ -4,7 +4,8 @@ from pathlib import Path
 import httpx
 import pytest
 
-from app.sources.awesome_lists import AwesomeListsSource, query_words
+from app.sources.awesome_lists import AwesomeListsSource
+from app.sources.text import query_words
 from app.sources.base import Tier
 from app.topics import Topic
 
