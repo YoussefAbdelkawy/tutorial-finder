@@ -1,0 +1,42 @@
+{
+  "_note": "Shaped like a real hn.algolia.com /api/v1/search response (fields trimmed). Hand-made because the build server can't reach the API; see the PR.",
+  "hits": [
+    {
+      "objectID": "38001",
+      "author": "alice",
+      "created_at_i": 1700000000,
+      "points": null,
+      "story_title": "Ask HN: How did you finally understand git?",
+      "comment_text": "This talk made merge conflicts click for me: <a href=\"https:&#x2F;&#x2F;www.youtube.com&#x2F;watch?v=dQw4w9WgXcQ&amp;t=95s\" rel=\"nofollow\">https:&#x2F;&#x2F;www.youtube.com&#x2F;watch?v=dQw4w9WgXcQ&amp;t=95s</a><p>Watch from 1:35.",
+      "_tags": ["comment", "author_alice", "story_37990"]
+    },
+    {
+      "objectID": "38002",
+      "author": "bob",
+      "created_at_i": 1690000000,
+      "points": 212,
+      "title": "Git merge conflicts explained visually [video]",
+      "url": "https://youtu.be/kJQP7kiw5Fk",
+      "story_text": null,
+      "_tags": ["story", "author_bob", "story_38002"]
+    },
+    {
+      "objectID": "38003",
+      "author": "carol",
+      "created_at_i": 1680000000,
+      "points": null,
+      "story_title": "Resolving merge conflicts",
+      "comment_text": "I prefer reading the Pro Git book chapter, no video needed.",
+      "_tags": ["comment", "author_carol"]
+    },
+    {
+      "objectID": "38004",
+      "author": "dave",
+      "created_at_i": 1670000000,
+      "points": null,
+      "story_title": "Resolving merge conflicts",
+      "comment_text": "Two good ones: https:&#x2F;&#x2F;youtu.be&#x2F;dQw4w9WgXcQ and https:&#x2F;&#x2F;www.youtube.com&#x2F;shorts&#x2F;abcdefghijk",
+      "_tags": ["comment", "author_dave"]
+    }
+  ]
+}
