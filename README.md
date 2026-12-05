@@ -7,31 +7,141 @@ Type a question or a skill. The app searches communities where people recommend 
 vouch for, and ranks them by how well they match your question and how many trusted
 people and sites recommend them. Each result says why, and opens on YouTube.
 
+## Quick start (Windows, cmd)
+
+You need Docker Desktop, Python 3.12 and Git.
+
+```
+git clone https://github.com/YoussefAbdelkawy/tutorial-finder.git
+cd tutorial-finder
+rem Copy the settings file, then fill in your keys (see the table below)
+copy .env.example .env
+rem Start Postgres
+docker compose up -d db
+cd backend
+py -3.12 -m venv .venv
+.venv\Scripts\activate
+python -m pip install -r requirements.txt
+rem Create the tables
+alembic upgrade head
+rem Optional: pre-run the 10 demo queries so the demo is instant
+python -m app.warmup
+uvicorn app.main:app
+```
+
+Open http://127.0.0.1:8000 and search. For smarter relevance, also run
+`python -m pip install -r requirements-ml.txt` (a free local model, about 200 MB).
+On macOS or Linux use `cp`,
+`python3.12 -m venv .venv` and `source .venv/bin/activate`.
+
+### Keys
+
+| Key in `.env` | Needed? | What it adds | Where to get it |
+| --- | --- | --- | --- |
+| `YOUTUBE_API_KEY` | Recommended | Titles, length, captions flag, removed videos | Google Cloud Console, enable YouTube Data API v3 |
+| `TAVILY_API_KEY` or `SERPER_API_KEY` | Recommended | Articles, forum threads, Reddit pages | tavily.com or serper.dev (free tiers) |
+| `STACKEXCHANGE_KEY` | Optional | Higher daily quota | stackapps.com |
+| `GITHUB_TOKEN` | Optional | Higher GitHub rate limit for curated lists | GitHub, fine-grained token, public read only |
+| `ANTHROPIC_API_KEY` | Optional | Claude mode (see below) | console.anthropic.com |
+
+Without any keys the app still runs on Hacker News, Stack Exchange, Discourse
+forums, curated GitHub lists and dev.to. `/api/health` shows which keys are set
+(true or false, never the keys).
+
+## How it works
+
+```
+query --> spell fix --> topic --> sources (in parallel, 30 s limit each)
+                                    |  Hacker News, Stack Exchange, Discourse forums,
+                                    |  curated GitHub lists, dev.to, web search
+                                    v
+                         YouTube links in what people wrote  (mentions)
+                                    |
+       YouTube details  <-----------+-----------> vote per mention: for / against / none
+       (title, length, captions,    |             level: beginner / intermediate / advanced
+        removed or blocked)         v
+                         relevance to the query (local model + keyword match)
+                                    v
+               score = relevance x (1 + ln(1 + trust)) x age factor
+                                    v
+          ranked cards: why line, quotes, warnings, start time, filters
+```
+
+- **Relevance first.** A famous video about something else can't win on popularity.
+- **Trust** counts each person once, weighted by where they said it: curated lists 3,
+  voted communities 1.5, articles 1, and by how recent the post is. Warnings
+  ("outdated", "avoid") subtract, so a criticized video drops.
+- **Age** halves the score every 3 years, but never below half, so classics stay.
+- **Re-uploads** (same title and length) are merged into one card.
+- **Start time:** if people linked a moment (`?t=125`), the video opens there.
+  Otherwise the top 3 videos open where their captions match the query.
+- **Cache:** API answers and finished results are saved in Postgres, so a repeat
+  search answers in under a second and costs no API quota.
+
+Everything runs on free rules and local models by default. Claude mode is optional.
+
+## Accessibility and inclusion
+
+- The Atkinson Hyperlegible font, designed for readers with low vision.
+- Light and dark mode follow the system. Keyboard focus is always visible, there's a
+  skip link, and result counts and errors are announced to screen readers.
+- Filters for captions written by a person, videos under 10 minutes (short sessions
+  or slow data) and videos from the last 2 years.
+- Works at phone width with no sideways scrolling.
+- Typos are fixed, and empty results suggest how to rephrase.
+
 ## Project layout
 
 ```
 backend/
   app/
-    sources/     one file per place we search (Hacker News, Stack Exchange, ...)
-    pipeline/    link extraction, scoring, ranking
-  tests/
-    fixtures/    saved API responses, so tests run offline
-frontend/        the search page
-docs/            demo queries and notes
+    sources/       one file per place we search
+    pipeline/      search.py (collect mentions), results.py (score, rank, save)
+    ranker.py      the score formula
+    relevance.py   local model + keyword match
+    votes.py       for / against / none rules
+    levels.py      beginner / intermediate / advanced rules
+    transcripts.py jump to the matching moment in the captions
+    claude_mode.py optional Claude Haiku votes and levels
+    warmup.py      pre-run the demo queries
+  migrations/      Alembic database migrations
+  tests/           offline tests with saved fixtures
+frontend/          the search page (plain HTML, CSS and JS)
+docs/              demo queries
 ```
 
-## Setup
+## Sources and credits
 
-You need Docker Desktop, Python 3.12, Git and PyCharm Community.
+| Source | Used for | Terms |
+| --- | --- | --- |
+| [Hacker News Search API](https://hn.algolia.com/api) (Algolia) | Comments and stories that link videos | Public API |
+| [Stack Exchange API](https://api.stackexchange.com) | Answers that link videos | Public API, attribution to Stack Exchange |
+| [Discourse](https://www.discourse.org) forums (freeCodeCamp, Python and others) | Forum posts | Public search API |
+| GitHub curated lists, such as [free-programming-books](https://github.com/EbookFoundation/free-programming-books) and [cs-video-courses](https://github.com/Developer-Y/cs-video-courses) | Hand-picked courses | Their licenses (CC BY 4.0 and others) |
+| [dev.to API](https://developers.forem.com/api) | Articles | Public API |
+| [Tavily](https://tavily.com) or [Serper](https://serper.dev) | Web search for articles and Reddit threads | API terms |
+| [YouTube Data API v3](https://developers.google.com/youtube/v3) | Video and playlist details | YouTube API Services Terms |
+| [youtube-transcript-api](https://github.com/jdepoix/youtube-transcript-api) | Captions for the start time | MIT |
+| [sentence-transformers](https://www.sbert.net) all-MiniLM-L6-v2 | Relevance | Apache 2.0 |
+| [SymSpell (symspellpy)](https://github.com/mammothb/symspellpy) | Typo fixing | MIT |
+| [Atkinson Hyperlegible](https://www.brailleinstitute.org/freefont/) | Font | SIL Open Font License |
+| [Claude Haiku](https://www.anthropic.com) (optional) | Votes and levels in Claude mode | Anthropic API terms |
 
-1. Clone the repo:
-   `git clone https://github.com/YoussefAbdelkawy/tutorial-finder.git`
-2. Copy `.env.example` to `.env` and fill in your API keys.
-   `.env` is ignored by git, so keys stay on your machine.
+Built with FastAPI, SQLAlchemy, Alembic, Postgres, httpx and pydantic-settings.
+Reddit is reached only through web search results, never scraped.
 
-More run steps (database, API server, tests) are added as those parts land.
+## Limits and next steps
 
-## Run the API server
+- Results depend on what people have linked. Very new or niche topics may show
+  "Not enough recommendations yet".
+- Reddit's own API isn't used yet (access wasn't approved in time).
+- Votes and levels use keyword rules unless Claude mode is on, so sarcasm can fool them.
+- Next: more non-tech communities, saving results per user, and a browser extension
+  that shows the why line next to YouTube's own results.
+
+## Developer notes
+
+### Run the API server in PyCharm
 
 1. Create a virtual environment for the backend. In PyCharm: Settings, Project,
    Python Interpreter, Add Interpreter, Add Local Interpreter, Virtualenv,
@@ -52,7 +162,7 @@ More run steps (database, API server, tests) are added as those parts land.
    API keys are set (true or false, never the keys themselves).
    http://localhost:8000/docs lists every endpoint and lets you try them.
 
-## Database
+### Database
 
 Postgres runs in Docker. Tables are created and changed with Alembic migrations,
 so everyone's database has the same structure.
@@ -71,7 +181,7 @@ When you change `app/models.py`, make a new migration with
 `alembic revision --autogenerate -m "describe the change"`, read the generated file
 in `migrations/versions/`, then run `alembic upgrade head`.
 
-## Tests
+### Tests
 
 Install the test tools once (from `backend/`): `pip install -r requirements-dev.txt`
 
@@ -79,7 +189,7 @@ Run every test: `pytest`. In PyCharm, right-click the `tests` folder and choose
 Run 'pytest in tests'. Tests use their own settings, so they don't need your `.env`
 or any API keys.
 
-## Relevance model (optional)
+### Relevance model (optional)
 
 Ranking uses a free local model, all-MiniLM-L6-v2, to judge how well each video
 matches the query. Install it once (from `backend/`, about 200 MB with its
@@ -93,7 +203,7 @@ python -m app.relevance "blender donut" "Blender donut tutorial" "Easy donuts re
 Without it, relevance falls back to keyword matching, which still works but
 understands less (it can't tell that "undo a commit" and "git reset" are related).
 
-## Claude mode (optional, off by default)
+### Claude mode (optional, off by default)
 
 By default, votes ("recommends it", "warns against it") and levels come from
 free keyword rules. Set `AI_MODE=claude` and `ANTHROPIC_API_KEY` in `.env`,
