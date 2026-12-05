@@ -24,6 +24,35 @@ function link(result) {
   return result.url; // already includes the start time when we know it
 }
 
+function duration(seconds) {
+  if (!seconds) return "";
+  const h = Math.floor(seconds / 3600), m = Math.round((seconds % 3600) / 60);
+  if (h) return m ? `${h} h ${m} min` : `${h} h`;
+  return m ? `${m} min` : `${seconds} s`;
+}
+
+function facts(result) {
+  const parts = [];
+  if (!result.is_playlist && result.duration_s) parts.push(duration(result.duration_s)); // playlists show a count badge instead
+  if (result.published_at) parts.push(new Date(result.published_at).getFullYear().toString());
+  if (result.level && result.level !== "unclear") parts.push(result.level[0].toUpperCase() + result.level.slice(1));
+  return parts;
+}
+
+function said(item, cls) {
+  const li = document.createElement("li");
+  li.className = cls;
+  const q = document.createElement("q");
+  q.textContent = item.text;
+  const from = document.createElement("a");
+  from.href = item.url;
+  from.target = "_blank";
+  from.rel = "noopener";
+  from.textContent = item.site;
+  li.append(q, " ", document.createTextNode(cls === "warning" ? "Warning on " : "On "), from);
+  return li;
+}
+
 function card(result) {
   const node = template.content.firstElementChild.cloneNode(true);
   const url = link(result);
@@ -41,6 +70,26 @@ function card(result) {
     a.after(kind);
   }
   node.querySelector(".channel").textContent = result.channel || "";
+  const factLine = node.querySelector(".facts");
+  for (const text of facts(result)) {
+    const span = document.createElement("span");
+    span.textContent = text;
+    factLine.append(span);
+  }
+  if (result.has_captions) {
+    const cc = document.createElement("span");
+    cc.className = "badge";
+    cc.textContent = "Captions";
+    cc.title = "This video has captions";
+    factLine.append(cc);
+  }
+  if (!factLine.childElementCount) factLine.remove();
+  const warnings = node.querySelector(".warnings");
+  (result.warnings || []).forEach((w) => warnings.append(said(w, "warning")));
+  if (!warnings.childElementCount) warnings.remove();
+  const quotes = node.querySelector(".quotes");
+  (result.quotes || []).slice(0, 2).forEach((q) => quotes.append(said(q, "quote")));
+  if (!quotes.childElementCount) quotes.remove();
   const why = node.querySelector(".why");
   why.textContent = result.why;
   if (!result.recommenders) why.classList.add("weak"); // only warnings: not shown as praise
