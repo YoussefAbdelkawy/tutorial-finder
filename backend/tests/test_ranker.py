@@ -1,0 +1,120 @@
+from datetime import UTC, datetime
+
+import pytest
+
+from app.ranker import MentionIn, VideoIn, age_factor, find_reuploads, rank, trust_boost
+
+NOW = datetime(2026, 12, 5, tzinfo=UTC)
+
+
+def m(video_id, author="alice", vote="for", tier=2, site="news.ycombinator.com", text="great video", **kw):
+    return MentionIn(video_id=video_id, source=kw.pop("source", "hackernews"), site=site, tier=tier,
+                     url=f"https://x/{video_id}/{author}", text=text, vote=vote, author=author, **kw)
+
+
+def ids(results):
+    return [r.video_id for r in results]
+
+
+def test_irrelevant_but_popular_ranks_below_relevant():
+    mentions = [m("popular", author=f"user{i}") for i in range(30)] + [m("relevant", author="bob")]
+    out = rank({"popular": 0.15, "relevant": 0.9}, mentions, {}, now=NOW)
+    assert ids(out) == ["relevant", "popular"]
+
+
+def test_off_topic_video_is_dropped():
+    out = rank({"a": 0.05}, [m("a")], {}, now=NOW)
+    assert out == []
+
+
+def test_duplicate_votes_from_one_person_count_once():
+    spam = [m("a", author="alice") for _ in range(10)]
+    one = rank({"a": 0.8}, spam[:1], {}, now=NOW)[0]
+    ten = rank({"a": 0.8}, spam, {}, now=NOW)[0]
+    assert ten.score == one.score and ten.recommenders == 1
+
+
+def test_same_name_on_different_sources_are_different_people():
+    out = rank({"a": 0.8}, [m("a", source="hackernews"), m("a", source="stackexchange")], {}, now=NOW)[0]
+    assert out.recommenders == 2
+
+
+def test_old_video_gets_lower_weight():
+    videos = {"new": VideoIn("new", published_at=datetime(2026, 1, 1, tzinfo=UTC)),
+              "old": VideoIn("old", published_at=datetime(2014, 1, 1, tzinfo=UTC))}
+    out = rank({"new": 0.8, "old": 0.8}, [m("new"), m("old", author="bob")], videos, now=NOW)
+    assert ids(out) == ["new", "old"]
+    assert out[1].score >= out[0].score * 0.5 * 0.9  # floor keeps classics in the list
+
+
+def test_age_factor_halves_every_three_years_with_floor():
+    assert age_factor(datetime(2023, 12, 5, tzinfo=UTC), NOW, 0.1) == pytest.approx(0.5, abs=0.01)
+    assert age_factor(datetime(2000, 1, 1, tzinfo=UTC), NOW, 0.5) == 0.5
+    assert age_factor(None, NOW, 0.5) == 1.0
+    assert age_factor(datetime(2026, 1, 1), NOW, 0.5) > 0.5  # naive dates are treated as UTC
+
+
+def test_criticized_video_drops():
+    praised = [m("a", author="alice"), m("b", author="carol")]
+    criticized = praised + [m("a", author=n, vote="against", text="this is outdated") for n in ("x", "y", "z")]
+    assert ids(rank({"a": 0.8, "b": 0.7}, praised, {}, now=NOW))[0] == "a"
+    out = rank({"a": 0.8, "b": 0.7}, criticized, {}, now=NOW)
+    assert ids(out) == ["b", "a"]
+    assert out[1].warnings and "3 warnings" in out[1].why
+
+
+def test_against_beats_for_from_same_person():
+    out = rank({"a": 0.8}, [m("a", vote="for"), m("a", vote="against", text="avoid, outdated")], {}, now=NOW)[0]
+    assert out.trust < 0 and out.recommenders == 0
+
+
+def test_curated_counts_more_than_article():
+    out = rank({"a": 0.8, "b": 0.8}, [m("a", tier=1, site="github.com"), m("b", tier=3, site="blog.dev")], {}, now=NOW)
+    assert ids(out) == ["a", "b"]
+    assert "curated list" in out[0].why
+
+
+def test_removed_videos_are_dropped():
+    videos = {"gone": VideoIn("gone", status="removed"), "ok": VideoIn("ok")}
+    assert ids(rank({"gone": 0.9, "ok": 0.5}, [m("gone"), m("ok")], videos, now=NOW)) == ["ok"]
+
+
+def test_reuploads_are_merged():
+    videos = {"orig": VideoIn("orig", title="Git for Beginners!", duration_s=3600),
+              "copy": VideoIn("copy", title="git for beginners", duration_s=3603),
+              "other": VideoIn("other", title="Git for Beginners", duration_s=600)}
+    mentions = [m("orig", author="a"), m("orig", author="b"), m("copy", author="c"), m("other", author="d")]
+    out = rank({"orig": 0.8, "copy": 0.8, "other": 0.8}, mentions, videos, now=NOW)
+    assert ids(out) == ["orig", "other"]
+    assert out[0].recommenders == 3 and out[0].merged_ids == ["copy"]
+
+
+def test_find_reuploads_keeps_most_mentioned():
+    videos = {"x": VideoIn("x", title="SQL joins", duration_s=100), "y": VideoIn("y", title="SQL Joins", duration_s=101)}
+    assert find_reuploads(videos, {"y": 5, "x": 1}) == {"x": "y"}
+
+
+def test_why_line_quotes_and_sites():
+    mentions = [m("a", author="a", text="x" * 500, upvotes=3), m("a", author="b", upvotes=40, text="best intro ever"),
+                m("a", author="c", site="stackoverflow.com", vote="none", text="see this"),
+                m("a", author="d", text="   ")]
+    out = rank({"a": 0.9}, mentions, {}, now=NOW)[0]
+    assert out.why == "Recommended by 4 people on 2 sites"
+    assert out.sites == ["news.ycombinator.com", "stackoverflow.com"]
+    assert len(out.quotes) == 2 and out.quotes[0]["text"] == "best intro ever"
+    assert len(out.quotes[1]["text"]) <= 223 and out.quotes[1]["text"].endswith("...")
+
+
+def test_level_comes_from_title_and_mentions():
+    videos = {"a": VideoIn("a", title="Python crash course for beginners")}
+    assert rank({"a": 0.9}, [m("a")], videos, now=NOW)[0].level == "beginner"
+
+
+def test_trust_boost_direction():
+    assert trust_boost(0) == 1
+    assert trust_boost(5) > trust_boost(1) > 1
+    assert trust_boost(-3) < 1
+
+
+def test_empty_input():
+    assert rank({}, [], {}, now=NOW) == []
