@@ -24,7 +24,7 @@ from app.cache import cached_fetch
 from app.sources.base import RawMention, Source, Tier
 from app.sources.text import html_to_text
 from app.topics import Topic
-from app.youtube_links import extract_video_links
+from app.youtube_links import extract_youtube_links, watch_url
 
 log = logging.getLogger(__name__)
 
@@ -87,7 +87,7 @@ class DiscourseSource(Source):
         slug, topic_id = thread.get("slug", "topic"), thread.get("id")
         mentions = []
         for post in (thread.get("post_stream") or {}).get("posts", []):
-            links = extract_video_links(post.get("cooked"))
+            links = extract_youtube_links(post.get("cooked"))
             if not links:
                 continue
             mentions += [
@@ -135,7 +135,7 @@ async def _main(query: str) -> None:
     async with httpx.AsyncClient(follow_redirects=True) as client:
         mentions = await DiscourseSource(client).search(query, topic)
     for m in mentions:
-        print(f"https://youtu.be/{m.video_id}  {m.upvotes or 0:>4}  {m.url}")
+        print(f"{watch_url(m.video_id)}  {m.upvotes or 0:>4}  {m.url}")
     print(f"{len(mentions)} mentions from {sorted({m.site for m in mentions})} (topic: {topic.name})")
 
 

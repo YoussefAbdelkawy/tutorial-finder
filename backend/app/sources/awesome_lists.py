@@ -25,7 +25,7 @@ from app.cache import cached_fetch
 from app.sources.base import RawMention, Source, Tier
 from app.sources.text import has_word, query_words
 from app.topics import Topic
-from app.youtube_links import extract_video_links
+from app.youtube_links import extract_youtube_links, watch_url
 
 log = logging.getLogger(__name__)
 
@@ -101,7 +101,7 @@ class AwesomeListsSource(Source):
                 level = len(heading.group(1))
                 headings = headings[: level - 1] + [""] * max(0, level - 1 - len(headings)) + [_clean(heading.group(2))]
                 continue
-            links = extract_video_links(line)
+            links = extract_youtube_links(line)
             if not links:
                 continue
             section = " > ".join(h for h in headings if h)
@@ -134,7 +134,7 @@ async def _main(query: str) -> None:
     async with httpx.AsyncClient(follow_redirects=True) as client:
         mentions = await AwesomeListsSource(client).search(query, topic)
     for m in mentions[:15]:
-        print(f"https://youtu.be/{m.video_id}  {m.site:<45} {m.text_snippet[:70]}")
+        print(f"{watch_url(m.video_id)}  {m.site:<45} {m.text_snippet[:70]}")
     print(f"{len(mentions)} mentions from {sorted({m.site for m in mentions})} (topic: {topic.name})")
 
 

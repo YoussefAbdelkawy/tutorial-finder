@@ -30,6 +30,7 @@ from app.sources.hackernews import HackerNewsSource
 from app.sources.stackexchange import StackExchangeSource
 from app.sources.websearch import WebSearchSource
 from app.topics import load_topics
+from app.youtube_links import watch_url
 
 log = logging.getLogger(__name__)
 
@@ -157,7 +158,7 @@ async def _main(query: str) -> None:
     print(f"used: {outcome.sources_used}")
     print(f"skipped: {outcome.sources_skipped}")
     for video_id, count in videos.most_common(5):
-        print(f"  https://youtu.be/{video_id}  mentioned {count}x")
+        print(f"  {watch_url(video_id)}  mentioned {count}x")
 
 
 if __name__ == "__main__":
