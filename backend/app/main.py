@@ -1,5 +1,8 @@
 """FastAPI entry point. Run with: uvicorn app.main:app --reload (from backend/)."""
+import asyncio
+import logging
 from collections.abc import AsyncIterator, Iterator
+from contextlib import asynccontextmanager
 from pathlib import Path
 
 import httpx
@@ -10,7 +13,27 @@ from sqlalchemy.orm import Session
 from app.config import Settings, get_settings
 from app.pipeline.results import find_videos
 
-app = FastAPI(title="Tutorial Finder", version="0.1.0")
+log = logging.getLogger(__name__)
+
+
+def preload() -> None:
+    """Load the typo dictionary and the relevance model, which otherwise slow the first search by seconds."""
+    from app.relevance import get_embedder
+    from app.spelling import fix_query
+
+    fix_query("warm up")
+    get_embedder()
+    log.info("preload: typo dictionary and relevance model ready")
+
+
+@asynccontextmanager
+async def lifespan(_app: FastAPI) -> AsyncIterator[None]:
+    task = asyncio.create_task(asyncio.to_thread(preload))  # in the background: the server starts at once
+    yield
+    task.cancel()
+
+
+app = FastAPI(title="Tutorial Finder", version="0.1.0", lifespan=lifespan)
 
 
 def get_db() -> Iterator[Session]:

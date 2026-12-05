@@ -92,7 +92,7 @@ def test_search_and_mentions_are_saved(session):
     outcome = search(session, [GOOD, Broken(), ALSO_GOOD])
     row = session.get(Search, outcome.search_id)
     assert row.status == "done" and row.query_fixed == "how to undo a git commit" and row.topic == "devops"
-    assert {"name": "broken", "skipped": "ConnectError: api is down"} in row.sources_used
+    assert any(e["name"] == "broken" and e["skipped"] == "ConnectError: api is down" for e in row.sources_used)
     assert session.scalar(select(func.count()).select_from(Mention)) == 3
     assert session.scalar(select(func.count()).where(SearchMention.search_id == outcome.search_id)) == 3
 
