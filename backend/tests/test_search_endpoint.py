@@ -70,7 +70,7 @@ def env():
     engine = create_engine("sqlite://", connect_args={"check_same_thread": False}, poolclass=StaticPool)
     Base.metadata.create_all(engine)
     fake = Fake()
-    settings = Settings(_env_file=None, youtube_api_key="test-key")
+    settings = Settings(_env_file=None, youtube_api_key="test-key", transcript_jumps=False)
 
     def db():
         with Session(engine, expire_on_commit=False) as s:
@@ -232,3 +232,16 @@ def test_shared_timestamp_becomes_the_start_time(env):
     assert git["jump_to_s"] == 125 and git["url"] == f"https://youtu.be/{GIT}?t=125"
     course = next(r for r in body["results"] if r["video_id"] == COURSE)
     assert course["jump_to_s"] is None
+
+
+def test_caption_moment_sets_the_start_time(env, monkeypatch):
+    from app import transcripts
+
+    client, _, _, settings = env
+    settings.transcript_jumps = True
+    talk = [{"s": 0, "t": "intro"}, {"s": 95, "t": "to undo a git commit use git revert"}]
+    monkeypatch.setattr(transcripts, "fetch_transcript", lambda vid: talk if vid == GIT else [])
+    body = client.get("/api/search", params={"q": "how to undo a git commit"}).json()
+    git = next(r for r in body["results"] if r["video_id"] == GIT)
+    assert git["jump_to_s"] == 95 and git["url"].endswith("?t=95")
+    assert all(r["jump_to_s"] is None for r in body["results"] if r["video_id"] != GIT)
