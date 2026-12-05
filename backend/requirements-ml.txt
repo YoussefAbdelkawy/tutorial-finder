@@ -1,0 +1,4 @@
+# The free local relevance model (about 90 MB, downloaded once on first use).
+# Optional: without it, relevance falls back to keyword matching.
+# Install with:  python -m pip install -r requirements-ml.txt
+sentence-transformers==3.3.1
