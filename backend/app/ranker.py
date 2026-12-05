@@ -136,7 +136,9 @@ def _quote(m: MentionIn) -> dict:
 
 
 def _why(recommenders: int, sites: list[str], curated: bool, warnings: int) -> str:
-    if recommenders == 0:
+    if recommenders == 0 and not warnings:
+        why = "Matches your search. Nobody has recommended it yet"
+    elif recommenders == 0:
         why = "No recommendations, only warnings"
     else:
         people = "person" if recommenders == 1 else "people"
@@ -204,8 +206,8 @@ def rank(
             weight = Tier(m.tier).weight * age_factor(m.posted_at, now, MENTION_AGE_FLOOR)
             trust += {"for": weight, "against": -weight}.get(m.vote, weight * PLAIN_LINK_WEIGHT)
 
-        fans = [m for m in people.values() if m.vote != "against"]
-        critics = [m for m in people.values() if m.vote == "against"]
+        fans = [m for m in people.values() if m.vote != "against" and Tier(m.tier).recommends]
+        critics = [m for m in people.values() if m.vote == "against" and Tier(m.tier).recommends]
         site_counts: dict[str, int] = defaultdict(int)
         for m in fans:
             site_counts[m.site] += 1

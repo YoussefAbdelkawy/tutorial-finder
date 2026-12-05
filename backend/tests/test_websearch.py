@@ -202,3 +202,45 @@ def test_topic_without_subreddits_keeps_the_plain_phrasing():
 
 def test_links_inside_page_scripts_are_not_mentions():
     assert "AAAAAAAAAAA" not in {m.video_id for m in run(TAVILY)}
+
+
+def test_video_search_finds_videos_on_youtube_only():
+    from app.sources.videosearch import VideoSearchSource
+
+    seen = []
+
+    def handler(request: httpx.Request) -> httpx.Response:
+        seen.append(request)
+        return httpx.Response(200, json={"results": [
+            {"url": "https://www.youtube.com/watch?v=aaaaaaaaaaa", "title": "Make a chess app in Python",
+             "content": "Build a chess game with pygame"},
+            {"url": "https://www.youtube.com/watch?v=aaaaaaaaaaa&t=30", "title": "Same video", "content": ""},
+            {"url": "https://www.youtube.com/@somechannel", "title": "A channel page", "content": ""},
+        ]})
+
+    async def go():
+        async with httpx.AsyncClient(transport=httpx.MockTransport(handler)) as client:
+            return await VideoSearchSource(client, TAVILY).search("how to make chess app", TOPIC)
+
+    found = asyncio.run(go())
+    body = json.loads(seen[0].content)
+    assert len(seen) == 1 and body["include_domains"] == ["youtube.com", "youtu.be"] and "exclude_domains" not in body
+    assert [m.video_id for m in found] == ["aaaaaaaaaaa"]
+    assert found[0].tier is Tier.SEARCH and found[0].text_snippet.startswith("[Make a chess app in Python]")
+
+
+def test_video_search_with_serper_adds_site_filter():
+    from app.sources.videosearch import VideoSearchSource
+
+    seen = []
+
+    def handler(request):
+        seen.append(request)
+        return httpx.Response(200, json={"organic": [{"link": "https://youtu.be/bbbbbbbbbbb", "title": "t", "snippet": ""}]})
+
+    async def go():
+        async with httpx.AsyncClient(transport=httpx.MockTransport(handler)) as client:
+            return await VideoSearchSource(client, SERPER).search("golf putting tips", TOPIC)
+
+    assert [m.video_id for m in asyncio.run(go())] == ["bbbbbbbbbbb"]
+    assert json.loads(seen[0].content)["q"] == "golf putting tips site:youtube.com"

@@ -155,16 +155,19 @@ class WebSearchSource(Source):
         log.info("websearch (%s): %d mentions from %d results", self.provider, len(mentions), len(results))
         return mentions
 
-    async def _search_web(self, q: str) -> list[dict]:
-        """Run the search and return [{url, title, snippet}], the same shape for both services."""
+    async def _search_web(self, q: str, youtube_only: bool = False, max_results: int = MAX_RESULTS) -> list[dict]:
+        """Run the search and return [{url, title, snippet}], the same shape for both services.
+
+        youtube_only=True searches YouTube pages only (the videos themselves) instead of leaving them out.
+        """
         provider = self.provider
         if provider == "tavily":
-            request = {"query": q, "max_results": MAX_RESULTS, "search_depth": "basic",
-                       "exclude_domains": list(SKIP_HOSTS)}
+            request = {"query": q, "max_results": max_results, "search_depth": "basic"}
+            request["include_domains" if youtube_only else "exclude_domains"] = list(SKIP_HOSTS)
             headers = {"Authorization": f"Bearer {self.settings.tavily_api_key}"}
             url = TAVILY_URL
         else:
-            request = {"q": q, "num": MAX_RESULTS}
+            request = {"q": f"{q} site:youtube.com" if youtube_only else q, "num": max_results}
             headers = {"X-API-KEY": self.settings.serper_api_key}
             url = SERPER_URL
 
