@@ -21,6 +21,20 @@ from app.models import ApiCache
 log = logging.getLogger(__name__)
 
 
+def without_nul(value: Any) -> Any:
+    """The same data with NUL characters removed from every string.
+
+    Postgres refuses \u0000 in JSON columns, and some web pages contain it.
+    """
+    if isinstance(value, str):
+        return value.replace("\x00", "")
+    if isinstance(value, dict):
+        return {without_nul(k): without_nul(v) for k, v in value.items()}
+    if isinstance(value, list):
+        return [without_nul(v) for v in value]
+    return value
+
+
 def cache_key(source: str, request: dict) -> str:
     """A stable 64-character key for one request to one source.
 
@@ -59,7 +73,12 @@ async def cached_fetch(
         return None
 
     ttl = ttl_seconds if ttl_seconds is not None else get_settings().cache_ttl_seconds
+    response = without_nul(response)
     # merge() inserts a new row, or replaces an expired one with the same key.
-    session.merge(ApiCache(key=key, source=source, response=response, expires_at=now + timedelta(seconds=ttl)))
-    session.commit()
+    try:
+        session.merge(ApiCache(key=key, source=source, response=response, expires_at=now + timedelta(seconds=ttl)))
+        session.commit()
+    except Exception as error:  # noqa: BLE001 - not caching is fine; breaking the search's session isn't
+        session.rollback()
+        log.warning("cache: couldn't save %s: %s", source, type(error).__name__)
     return response

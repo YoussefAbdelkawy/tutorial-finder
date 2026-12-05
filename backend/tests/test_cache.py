@@ -2,7 +2,7 @@ import asyncio
 import logging
 
 import pytest
-from sqlalchemy import create_engine
+from sqlalchemy import create_engine, select
 from sqlalchemy.orm import Session
 
 from app.cache import cache_key, cached_fetch
@@ -84,3 +84,21 @@ def test_key_ignores_dict_order_and_includes_source():
     assert cache_key("hn", {"a": 1, "b": 2}) == cache_key("hn", {"b": 2, "a": 1})
     assert cache_key("hn", {"a": 1}) != cache_key("stackexchange", {"a": 1})
     assert len(cache_key("hn", {"a": 1})) == 64
+
+
+def test_nul_characters_are_removed_before_saving(session):
+    api = FakeApi(response={"html": "a\x00b", "items": ["c\x00", {"d\x00": 1}]})
+    assert fetch(session, api) == {"html": "ab", "items": ["c", {"d": 1}]}
+    assert session.scalar(select(ApiCache.response)) == {"html": "ab", "items": ["c", {"d": 1}]}
+
+
+def test_a_failed_save_leaves_the_session_usable(session, monkeypatch):
+    def broken_commit():
+        raise RuntimeError("database refused")
+
+    real_commit = session.commit
+    monkeypatch.setattr(session, "commit", broken_commit)
+    assert fetch(session, FakeApi()) == {"items": [1, 2, 3]}  # the answer still comes back
+    monkeypatch.setattr(session, "commit", real_commit)
+    assert fetch(session, FakeApi(), request={"q": "other"}) == {"items": [1, 2, 3]}
+    assert session.scalar(select(ApiCache.source)) == "hackernews"
