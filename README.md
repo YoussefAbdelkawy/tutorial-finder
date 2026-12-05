@@ -51,3 +51,22 @@ More run steps (database, API server, tests) are added as those parts land.
 4. Open http://localhost:8000/api/health. It should show `"ok": true` and which
    API keys are set (true or false, never the keys themselves).
    http://localhost:8000/docs lists every endpoint and lets you try them.
+
+## Database
+
+Postgres runs in Docker. Tables are created and changed with Alembic migrations,
+so everyone's database has the same structure.
+
+1. Start the database: `docker compose up -d db`
+2. Create or update the tables (from `backend/`, with the virtualenv active):
+   ```
+   alembic upgrade head
+   ```
+   `upgrade head` applies every migration that hasn't run yet.
+3. To undo all tables (useful when testing): `alembic downgrade base`
+4. To see the tables, connect DBeaver to `localhost:5432`, database `finder`,
+   user `finder`, password `finder`.
+
+When you change `app/models.py`, make a new migration with
+`alembic revision --autogenerate -m "describe the change"`, read the generated file
+in `migrations/versions/`, then run `alembic upgrade head`.
