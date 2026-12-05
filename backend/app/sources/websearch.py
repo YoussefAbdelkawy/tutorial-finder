@@ -1,0 +1,192 @@
+"""Web search (Tavily or Serper) for articles and forum posts that link videos.
+
+Which service is used depends on .env: TAVILY_API_KEY first, else SERPER_API_KEY.
+With neither key the source reports itself as not configured and is skipped.
+
+Steps:
+  1. Search the web for the query plus "youtube tutorial", leaving out youtube.com
+     itself (we want pages that recommend videos, not the videos).
+  2. Look for YouTube links in each result's snippet.
+  3. Download the top pages and look for links in their HTML. Reddit pages are not
+     downloaded: their terms forbid scraping, so for Reddit we only use the snippet
+     that the search service returns.
+"""
+
+import asyncio
+import logging
+from urllib.parse import urlsplit
+
+import httpx
+from sqlalchemy.orm import Session
+
+from app.cache import cached_fetch
+from app.config import Settings
+from app.sources.base import RawMention, Source, Tier
+from app.sources.text import html_to_text
+from app.topics import Topic
+from app.youtube_links import extract_video_links
+
+log = logging.getLogger(__name__)
+
+TAVILY_URL = "https://api.tavily.com/search"
+SERPER_URL = "https://google.serper.dev/search"
+MAX_RESULTS = 10
+PAGES_TO_DOWNLOAD = 8
+MAX_PAGE_BYTES = 2_000_000
+SNIPPET_CHARS = 500
+USER_AGENT = "TutorialFinder/0.1 (student hackathon project)"
+
+# Results on these sites are skipped: they are the videos themselves.
+SKIP_HOSTS = ("youtube.com", "youtu.be")
+# Never downloaded (terms of service). Their snippets are still used.
+NO_DOWNLOAD_HOSTS = ("reddit.com",)
+# Community sites where posts are voted on, so they count as "voted", not "article".
+VOTED_HOSTS = ("reddit.com", "stackexchange.com", "stackoverflow.com", "news.ycombinator.com", "lobste.rs", "quora.com")
+
+
+def _host(url: str) -> str:
+    host = urlsplit(url).netloc.lower()
+    return host[4:] if host.startswith("www.") else host
+
+
+def _matches(host: str, domains: tuple[str, ...]) -> bool:
+    return any(host == d or host.endswith("." + d) for d in domains)
+
+
+def tier_for(url: str) -> Tier:
+    """University pages count as curated, community sites as voted, everything else as an article."""
+    host = _host(url)
+    if host.endswith(".edu") or ".edu." in host or ".ac." in host:
+        return Tier.CURATED
+    if _matches(host, VOTED_HOSTS) or host.startswith("forum.") or host.startswith("discuss."):
+        return Tier.VOTED
+    return Tier.ARTICLE
+
+
+class WebSearchSource(Source):
+    name = "websearch"
+    tier = Tier.ARTICLE  # default; each mention gets its own tier from tier_for()
+
+    def __init__(self, client: httpx.AsyncClient, settings: Settings, cache: Session | None = None):
+        self.client = client
+        self.settings = settings
+        self.cache = cache
+
+    @property
+    def provider(self) -> str | None:
+        if self.settings.tavily_api_key:
+            return "tavily"
+        if self.settings.serper_api_key:
+            return "serper"
+        return None
+
+    def is_configured(self, settings: Settings) -> bool:
+        return bool(settings.tavily_api_key or settings.serper_api_key)
+
+    async def search(self, query: str, topic: Topic) -> list[RawMention]:
+        query = query.strip()
+        if not query or self.provider is None:
+            return []
+
+        results = await self._search_web(f"{query} youtube tutorial recommended")
+        results = [r for r in results if r["url"].startswith("http") and not _matches(_host(r["url"]), SKIP_HOSTS)]
+
+        to_download = [r for r in results if not _matches(_host(r["url"]), NO_DOWNLOAD_HOSTS)][:PAGES_TO_DOWNLOAD]
+        pages = await asyncio.gather(*(self._download(r["url"]) for r in to_download), return_exceptions=True)
+        page_html = {r["url"]: p for r, p in zip(to_download, pages) if isinstance(p, str)}
+        for r, p in zip(to_download, pages):
+            if isinstance(p, Exception):
+                log.info("websearch: couldn't read %s: %s", r["url"], p)
+
+        mentions: list[RawMention] = []
+        for r in results:
+            seen: set[str] = set()
+            # The page itself first (more links, more context), then the snippet.
+            for text, is_html in ((page_html.get(r["url"]), True), (r["snippet"], False)):
+                for video_id, start_s in extract_video_links(text):
+                    if video_id in seen:
+                        continue
+                    seen.add(video_id)
+                    context = _context(text, video_id) if is_html else r["snippet"]
+                    mentions.append(
+                        RawMention(
+                            video_id=video_id,
+                            source=self.name,
+                            site=_host(r["url"]),
+                            tier=tier_for(r["url"]),
+                            url=r["url"],
+                            text_snippet=f"[{r['title']}] {context}"[:SNIPPET_CHARS],
+                            start_s=start_s,
+                        )
+                    )
+        log.info("websearch (%s): %d mentions from %d results", self.provider, len(mentions), len(results))
+        return mentions
+
+    async def _search_web(self, q: str) -> list[dict]:
+        """Run the search and return [{url, title, snippet}], the same shape for both services."""
+        provider = self.provider
+        if provider == "tavily":
+            request = {"query": q, "max_results": MAX_RESULTS, "search_depth": "basic",
+                       "exclude_domains": list(SKIP_HOSTS)}
+            headers = {"Authorization": f"Bearer {self.settings.tavily_api_key}"}
+            url = TAVILY_URL
+        else:
+            request = {"q": q, "num": MAX_RESULTS}
+            headers = {"X-API-KEY": self.settings.serper_api_key}
+            url = SERPER_URL
+
+        async def call() -> dict:
+            response = await self.client.post(url, json=request, headers=headers, timeout=20)
+            response.raise_for_status()
+            return response.json()
+
+        data = await (cached_fetch(self.cache, f"{self.name}:{provider}", request, call) if self.cache else call())
+        if provider == "tavily":
+            return [{"url": r.get("url", ""), "title": r.get("title", ""), "snippet": r.get("content", "")}
+                    for r in data.get("results", [])]
+        return [{"url": r.get("link", ""), "title": r.get("title", ""), "snippet": r.get("snippet", "")}
+                for r in data.get("organic", [])]
+
+    async def _download(self, url: str) -> str:
+        """Fetch a page's HTML (cached). Raises on errors so the caller can skip the page."""
+
+        async def call() -> dict:
+            response = await self.client.get(url, headers={"User-Agent": USER_AGENT}, timeout=10, follow_redirects=True)
+            response.raise_for_status()
+            if "html" not in response.headers.get("content-type", "html"):
+                return {"html": ""}
+            return {"html": response.text[:MAX_PAGE_BYTES]}
+
+        data = await (cached_fetch(self.cache, "webpage", {"url": url}, call) if self.cache else call())
+        return data["html"]
+
+
+def _context(markup: str, video_id: str, chars: int = 300) -> str:
+    """Plain text around the first place the video is linked in a page."""
+    i = markup.find(video_id)
+    if i < 0:
+        return ""
+    return html_to_text(markup[max(0, i - chars * 2): i + chars])
+
+
+async def _main(query: str) -> None:
+    """Live check: python -m app.sources.websearch "learn python for beginners" """
+    from app.config import get_settings
+    from app.topics import load_topics
+
+    settings = get_settings()
+    async with httpx.AsyncClient() as client:
+        source = WebSearchSource(client, settings)
+        if not source.is_configured(settings):
+            print("skipped: set TAVILY_API_KEY or SERPER_API_KEY in .env")
+            return
+        mentions = await source.search(query, load_topics().detect(query))
+    for m in mentions:
+        print(f"https://youtu.be/{m.video_id}  {m.tier.name:<8} {m.site:<30} {m.url}")
+    print(f"{len(mentions)} mentions via {source.provider} from {len({m.url for m in mentions})} pages")
+
+
+if __name__ == "__main__":
+    import sys
+
+    asyncio.run(_main(" ".join(sys.argv[1:]) or "learn python for beginners"))
