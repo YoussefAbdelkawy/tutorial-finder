@@ -32,3 +32,24 @@ def test_warm_prints_summary(monkeypatch, capsys):
     out = capsys.readouterr().out
     assert calls == [("git undo", False)] and summary[0][:2] == ("git undo", 1)
     assert "failed: ['hackernews']" in out and "websearch" not in out and "Git basics" in out
+
+
+def test_emoji_titles_do_not_crash_a_windows_console(monkeypatch):
+    import io
+    import sys
+
+    from app import warmup
+
+    raw = io.BytesIO()
+    console = io.TextIOWrapper(raw, encoding="cp1252")  # what Windows cmd uses
+
+    async def fake_warm(queries, fresh):
+        print("🎤 How to Write Jokes")
+        return [(q, 10, 0.1) for q in queries]
+
+    monkeypatch.setattr(sys, "stdout", console)
+    monkeypatch.setattr(sys, "argv", ["warmup", "stand-up"])
+    monkeypatch.setattr(warmup, "warm", fake_warm)
+    warmup.main()
+    console.flush()
+    assert "How to Write Jokes" in raw.getvalue().decode("utf-8")

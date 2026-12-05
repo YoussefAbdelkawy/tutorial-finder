@@ -10,6 +10,7 @@ sources that failed, and the top 3 titles with their why line. Never prints keys
 
 import argparse
 import asyncio
+import sys
 import time
 
 import httpx
@@ -51,6 +52,10 @@ async def warm(queries: list[str], fresh: bool) -> list[tuple[str, int, float]]:
 
 
 def main() -> None:
+    # Windows cmd prints in cp1252, which can't show emoji in titles ("🎤 How to write jokes").
+    # Print in UTF-8 and replace anything the console still can't show, instead of crashing.
+    if hasattr(sys.stdout, "reconfigure"):
+        sys.stdout.reconfigure(encoding="utf-8", errors="replace")
     parser = argparse.ArgumentParser(description=__doc__.splitlines()[0])
     parser.add_argument("queries", nargs="*", help="queries to run instead of the 10 demo queries")
     parser.add_argument("--fresh", action="store_true", help="ignore saved results and search again")
