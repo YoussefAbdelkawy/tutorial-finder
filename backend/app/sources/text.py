@@ -4,11 +4,20 @@ import html
 import re
 
 
+def strip_scripts(markup: str) -> str:
+    """Remove <script>, <style>, <noscript> and <template> blocks.
+
+    They aren't text people wrote: page data like {"@context": ...} showed up as
+    quotes, and video links inside page data were counted as recommendations.
+    """
+    return re.sub(r"<(script|style|noscript|template)\b[^>]*>.*?</\1\s*>", " ", markup, flags=re.S | re.I)
+
+
 def html_to_text(markup: str | None) -> str:
     """Strip HTML tags, decode entities like &amp; and collapse whitespace."""
     if not markup:
         return ""
-    text = re.sub(r"<[^>]+>", " ", markup)
+    text = re.sub(r"<[^>]+>", " ", strip_scripts(markup))
     return re.sub(r"\s+", " ", html.unescape(text)).strip()
 
 
