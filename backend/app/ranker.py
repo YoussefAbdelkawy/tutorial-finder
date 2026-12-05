@@ -1,9 +1,11 @@
 """Turn scored mentions into a ranked list of videos.
 
-    score = relevance x trust boost x age factor
+    score = relevance² x trust boost x age factor
 
 - relevance (0 to 1): how well the video matches the query (app/relevance.py).
   It multiplies everything, so a famous video about the wrong thing stays low.
+  It is squared so one recommendation can't lift a loose match (0.52) over a
+  close one nobody mentioned yet (0.84): 0.52² x 1.7 = 0.46 < 0.84² = 0.71.
 - trust: what people said about it. Each person counts once (their strongest
   vote), weighted by the kind of source (curated 3, voted 1.5, article 1) and by
   how recent their post is. "for" adds, "against" subtracts, a plain link with
@@ -30,6 +32,7 @@ HALF_LIFE_YEARS = 3.0
 VIDEO_AGE_FLOOR = 0.5  # an old video keeps at least half its score
 MENTION_AGE_FLOOR = 0.3  # an old recommendation still counts a little
 PLAIN_LINK_WEIGHT = 0.3  # a link with no opinion either way
+RELEVANCE_POWER = 2  # relevance matters more than one more recommendation
 MIN_RELEVANCE = 0.35  # below this the video is about something else
 RELATIVE_RELEVANCE = 0.5  # and below this share of the best match, it's a weak match next to real ones
 MAX_QUOTES = 2
@@ -219,7 +222,7 @@ def rank(
         curated = any(m.tier == Tier.CURATED for m in fans)
 
         published = video.published_at if video else None
-        score = rel * trust_boost(trust) * age_factor(published, now, VIDEO_AGE_FLOOR)
+        score = rel ** RELEVANCE_POWER * trust_boost(trust) * age_factor(published, now, VIDEO_AGE_FLOOR)
         results.append(
             Ranked(
                 video_id=vid,
