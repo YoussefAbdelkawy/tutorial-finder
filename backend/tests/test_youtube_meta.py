@@ -109,7 +109,8 @@ def test_api_key_and_parts_are_sent(session):
     calls = []
     fetch(session, [VIDEO], calls)
     params = calls[0].url.params
-    assert params["key"] == "test-key" and params["part"] == "snippet,contentDetails,statistics"
+    assert calls[0].headers["X-Goog-Api-Key"] == "test-key" and params["part"] == "snippet,contentDetails,statistics"
+    assert "test-key" not in str(calls[0].url)  # never in the URL, which httpx logs and errors print
 
 
 def test_empty_list_makes_no_call(session):

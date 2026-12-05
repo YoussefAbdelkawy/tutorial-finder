@@ -93,7 +93,10 @@ def _is_fresh(row: Video, fresh_after: datetime) -> bool:
 async def _list(client: httpx.AsyncClient, api_key: str, kind: str, ids: list[str]) -> list[dict]:
     part = "snippet,contentDetails,statistics" if kind == "videos" else "snippet,contentDetails"
     response = await client.get(
-        f"{API}/{kind}", params={"part": part, "id": ",".join(ids), "maxResults": BATCH, "key": api_key}, timeout=20
+        f"{API}/{kind}",
+        params={"part": part, "id": ",".join(ids), "maxResults": BATCH},
+        headers={"X-Goog-Api-Key": api_key},  # in a header, not the URL, so the key never shows up in logs or errors
+        timeout=20,
     )
     response.raise_for_status()
     return response.json().get("items", [])
@@ -150,7 +153,16 @@ async def _main(ids: list[str]) -> None:
         return
     async with httpx.AsyncClient() as client:
         with SessionLocal() as session:
-            rows = await fetch_metadata(session, client, settings.youtube_api_key, ids, force=True)
+            try:
+                rows = await fetch_metadata(session, client, settings.youtube_api_key, ids, force=True)
+            except httpx.HTTPStatusError as error:
+                try:
+                    reason = error.response.json().get("error", {}).get("message", "")
+                except ValueError:
+                    reason = ""
+                print(f"YouTube said {error.response.status_code}: {reason}")
+                print("403 usually means YouTube Data API v3 isn't enabled for this key's Google Cloud project.")
+                return
             for video_id, v in rows.items():
                 size = f"{v.item_count} videos" if v.item_count is not None else f"{v.duration_s}s"
                 print(f"{video_id:<36} {v.status:<8} {size:<12} captions={v.has_captions} {v.channel!s:<20} {v.title}")
