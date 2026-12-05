@@ -8,6 +8,8 @@ Rules, so we don't "fix" what isn't broken:
   - Words with digits or symbols (python3, c++, node.js) are kept.
   - A query with non-English letters (é, ñ, Arabic, Chinese...) is returned
     unchanged: the dictionary is English only, and guessing would make it worse.
+  - Words of 3 letters or fewer are kept: they are mostly names and
+    abbreviations ("elo", "mcs", "ui") and a 1-letter change is a different word.
   - A word may change by 1 letter at most (a swap like "pyhton" counts as 1).
     Allowing 2 turned real words the dictionary doesn't know into other words
     ("isekai" became "sakai"). If no close word exists, the word is kept.
@@ -25,6 +27,7 @@ from app.topics import load_topics
 
 TECH_WORDS_FILE = Path(__file__).with_name("tech_words.txt")
 MAX_EDIT = 1
+MAX_KEPT_LENGTH = 3  # shorter words are never changed
 
 
 @lru_cache
@@ -52,8 +55,8 @@ def fix_query(query: str) -> str:
     words = speller.words
     out = []
     for token in query.split(" "):
-        # Keep words with digits or symbols (python3, c++, node.js, stand-up) and 1-letter words.
-        if len(token) < 2 or not token.isalpha() or token in protected or token in words:
+        # Keep short words and words with digits or symbols (python3, c++, node.js, stand-up).
+        if len(token) <= MAX_KEPT_LENGTH or not token.isalpha() or token in protected or token in words:
             out.append(token)
             continue
         suggestions = speller.lookup(token, Verbosity.TOP, max_edit_distance=MAX_EDIT)
