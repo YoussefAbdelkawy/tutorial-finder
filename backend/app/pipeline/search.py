@@ -1,0 +1,166 @@
+"""Run every source for one query and save what they find.
+
+    outcome = await run_search(session, "how to undo a git commit", client=client, settings=settings)
+
+Steps:
+  1. Save a `searches` row (status "pending") and detect the topic.
+  2. Skip sources that aren't configured (e.g. no web search key).
+  3. Run the rest in parallel, each with a time limit. A source that fails or
+     times out is listed in `sources_skipped` with the reason; the others still return.
+  4. Save each mention once (the same post found again is reused, not duplicated),
+     link it to the search, and mark the search "done".
+"""
+
+import asyncio
+import logging
+import re
+from dataclasses import dataclass, field
+
+import httpx
+from sqlalchemy import select
+from sqlalchemy.orm import Session
+
+from app.config import Settings
+from app.models import Mention, Search, SearchMention
+from app.sources.awesome_lists import AwesomeListsSource
+from app.sources.base import RawMention, Source
+from app.sources.devto import DevToSource
+from app.sources.discourse import DiscourseSource
+from app.sources.hackernews import HackerNewsSource
+from app.sources.stackexchange import StackExchangeSource
+from app.sources.websearch import WebSearchSource
+from app.topics import load_topics
+
+log = logging.getLogger(__name__)
+
+SOURCE_TIMEOUT_SECONDS = 30
+
+
+@dataclass
+class SearchOutcome:
+    search_id: int
+    query: str
+    topic: str
+    mentions: list[RawMention] = field(default_factory=list)
+    sources_used: dict[str, int] = field(default_factory=dict)  # source name -> mentions found
+    sources_skipped: dict[str, str] = field(default_factory=dict)  # source name -> reason
+
+
+def build_sources(client: httpx.AsyncClient, settings: Settings, cache: Session | None) -> list[Source]:
+    """Every source we have. Reddit joins here once its API access is approved."""
+    return [
+        AwesomeListsSource(client, cache),
+        HackerNewsSource(client, cache),
+        StackExchangeSource(client, key=settings.stackexchange_key or None, cache=cache),
+        DiscourseSource(client, cache),
+        WebSearchSource(client, settings, cache),
+        DevToSource(client, cache),
+    ]
+
+
+def normalise(query: str) -> str:
+    """Lowercase and single spaces. (Spelling correction comes in Phase 3.)"""
+    return re.sub(r"\s+", " ", query).strip().lower()
+
+
+async def run_search(
+    session: Session,
+    query: str,
+    *,
+    client: httpx.AsyncClient,
+    settings: Settings,
+    sources: list[Source] | None = None,
+    timeout: float = SOURCE_TIMEOUT_SECONDS,
+) -> SearchOutcome:
+    query_fixed = normalise(query)
+    topic = load_topics().detect(query_fixed)
+    search = Search(query_text=query, query_fixed=query_fixed, topic=topic.name, status="pending", sources_used=[])
+    session.add(search)
+    session.commit()
+    outcome = SearchOutcome(search_id=search.id, query=query, topic=topic.name)
+
+    if sources is None:
+        sources = build_sources(client, settings, cache=session)
+    ready = []
+    for source in sources:
+        if source.is_configured(settings):
+            ready.append(source)
+        else:
+            outcome.sources_skipped[source.name] = "not configured (missing key in .env)"
+
+    async def run_one(source: Source) -> list[RawMention]:
+        return await asyncio.wait_for(source.search(query_fixed, topic), timeout)
+
+    results = await asyncio.gather(*(run_one(s) for s in ready), return_exceptions=True)
+    for source, result in zip(ready, results):
+        if isinstance(result, BaseException):
+            reason = "timed out" if isinstance(result, TimeoutError) else f"{type(result).__name__}: {result}"
+            outcome.sources_skipped[source.name] = reason[:300]
+            log.warning("search %s: skipped %s: %s", search.id, source.name, reason)
+            continue
+        outcome.sources_used[source.name] = len(result)
+        outcome.mentions.extend(result)
+
+    _save_mentions(session, search, outcome.mentions)
+    search.status = "done"
+    search.sources_used = [{"name": n, "mentions": c} for n, c in outcome.sources_used.items()] + [
+        {"name": n, "skipped": r} for n, r in outcome.sources_skipped.items()
+    ]
+    session.commit()
+    log.info("search %s %r: %d mentions, used %s, skipped %s", search.id, query, len(outcome.mentions),
+             outcome.sources_used, list(outcome.sources_skipped))
+    return outcome
+
+
+def _save_mentions(session: Session, search: Search, mentions: list[RawMention]) -> None:
+    linked: set[int] = set()
+    for raw in mentions:
+        author = (raw.author or raw.site)[:128]  # a web page with no author counts as its own author
+        row = session.scalar(
+            select(Mention).where(
+                Mention.video_id == raw.video_id, Mention.source == raw.source,
+                Mention.author == author, Mention.url == raw.url,
+            )
+        )
+        if row is None:
+            row = Mention(video_id=raw.video_id, source=raw.source, author=author, url=raw.url)
+            session.add(row)
+        # Refresh what may have changed since we last saw this post (votes, snippet...).
+        row.site = raw.site[:128]
+        row.tier = int(raw.tier)
+        row.author_reputation = raw.author_reputation
+        row.text_snippet = raw.text_snippet
+        row.upvotes = raw.upvotes
+        row.posted_at = raw.posted_at
+        session.flush()  # gives a new row its id
+        if row.id not in linked:
+            linked.add(row.id)
+            session.add(SearchMention(search_id=search.id, mention_id=row.id))
+
+
+async def _main(query: str) -> None:
+    """Live check (needs Postgres running and migrated):
+    python -m app.pipeline.search "how to undo a git commit"
+    """
+    from collections import Counter
+
+    from app.config import get_settings
+    from app.db import SessionLocal
+
+    logging.basicConfig(level=logging.WARNING, format="%(levelname)s %(message)s")
+    async with httpx.AsyncClient(follow_redirects=True) as client:
+        with SessionLocal() as session:
+            outcome = await run_search(session, query, client=client, settings=get_settings())
+    videos = Counter(m.video_id for m in outcome.mentions)
+    print(f"search {outcome.search_id}  topic={outcome.topic}")
+    print(f"mentions: {len(outcome.mentions)}  unique videos: {len(videos)}")
+    print(f"used: {outcome.sources_used}")
+    print(f"skipped: {outcome.sources_skipped}")
+    for video_id, count in videos.most_common(5):
+        print(f"  https://youtu.be/{video_id}  mentioned {count}x")
+
+
+if __name__ == "__main__":
+    import sys
+
+    asyncio.run(_main(" ".join(sys.argv[1:]) or "how to undo a git commit"))
