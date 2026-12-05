@@ -113,3 +113,21 @@ def test_keyword_match_breaks_model_ties():
     )
     assert blender > recipe
     assert blender == 1.0  # all words match and the model agrees
+
+
+def test_off_topic_title_loses_even_when_the_linking_page_is_on_topic():
+    from app.relevance import score_videos
+
+    q = "how to make sourdough bread"
+    page = "Our favourite sourdough bread videos for beginners"
+    titles = ["The Best Sourdough Bread Recipe", "Take Your Video Editing to the Next Level with Filmora 16"]
+    texts = [video_text(t, None, [page]) for t in titles]
+    scores = score_videos(q, titles, texts, None)
+    assert scores[0] == 1.0 and scores[1] == 0.5  # was 1.0 for both before titles counted
+
+
+def test_video_without_a_title_is_scored_on_its_text():
+    from app.relevance import score_videos
+
+    text = video_text(None, None, ["great sourdough bread video"])
+    assert score_videos("sourdough bread", [None], [text], None) == score_relevance("sourdough bread", [text], None)

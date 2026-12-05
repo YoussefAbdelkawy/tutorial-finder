@@ -26,7 +26,7 @@ from app.config import Settings
 from app.models import Mention, MentionScore, Search, SearchMention, SearchResult, Video
 from app.pipeline.search import normalise, run_search
 from app.ranker import MentionIn, VideoIn, rank
-from app.relevance import Embedder, keyword_relevance, score_relevance, video_text
+from app.relevance import Embedder, keyword_relevance, score_videos, video_text
 from app.sources.base import Source
 from app.transcripts import find_moments
 from app.votes import classify_vote
@@ -191,7 +191,7 @@ async def find_videos(
     for m in mentions:
         snippets.setdefault(m.video_id, []).append(m.text_snippet or "")
     texts = [video_text(videos[i].title, videos[i].channel, snippets[i]) for i in ids]
-    relevance = dict(zip(ids, score_relevance(query_fixed, texts, embedder)))
+    relevance = dict(zip(ids, score_videos(query_fixed, [videos[i].title for i in ids], texts, embedder)))
 
     ranked = rank(
         relevance,
