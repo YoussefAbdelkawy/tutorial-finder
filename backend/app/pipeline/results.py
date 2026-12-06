@@ -112,6 +112,7 @@ def _card(row: SearchResult, video: Video | None) -> dict:
         "channel": decode_text(video.channel) if video else None,
         "thumbnail_url": video.thumbnail_url if video else None,
         "duration_s": video.duration_s if video else None,
+        "view_count": video.view_count if video else None,
         "item_count": video.item_count if video else None,
         "published_at": published.isoformat() if published else None,
         "has_captions": video.has_captions if video else None,
