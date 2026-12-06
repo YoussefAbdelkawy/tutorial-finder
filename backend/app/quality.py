@@ -24,7 +24,7 @@ from app.levels import detect_level
 AUTHORITY_BOOST = 1.25
 HYPE_PENALTY = 0.7
 PROMO_PENALTY = 0.75
-LEVEL_PENALTY = 0.7
+LEVEL_PENALTY = 0.55  # curated lists trust these courses a lot, so a light touch wasn't enough
 
 SENSITIVE_WORDS = frozenset(
     "health medical medicine doctor symptom symptoms pain ache injury blood pressure heart stroke diabetes cholesterol "
@@ -55,10 +55,12 @@ OVERVIEW_QUERY = re.compile(
     r"\b(explained|explain|for (absolute |complete )?beginners?|beginners?|what is|what are|how does|how do .{1,20} work|"
     r"intro|introduction|basics|simply|eli5|like i'?m 5|101|for dummies|overview)\b"
 )
+UNIVERSITIES = r"(stanford|mit|cmu|carnegie mellon|harvard|berkeley|caltech|oxford|cambridge|princeton|yale|nyu|uoft|ucla|eth|epfl)"
 LECTURE_TITLE = re.compile(
-    r"\b(lecture|lec ?\d+|cs ?\d{3}|\d+\.\d{3,}|semester|graduate|phd|seminar|guest lecture|"
-    r"(stanford|mit|cmu|harvard|berkeley|caltech|oxford|cambridge) (cs|course|lecture|online))\b"
+    r"\b(lecture|lec ?\d+|cs ?\d{3}[a-z]?|\d+\.\d{3,}|semester|graduate|phd|seminar|guest lecture|"
+    r"(fall|spring|winter|summer|autumn) \d{4}|" + UNIVERSITIES + r")\b"
 )
+LECTURE_CHANNEL = re.compile(r"\b(" + UNIVERSITIES + r"|opencourseware|university|college)\b")
 _AUTHORITY_PATTERN = re.compile(r"\b(" + "|".join(re.escape(name) for name in AUTHORITY_CHANNELS) + r")\b")
 
 
@@ -105,7 +107,8 @@ def apply_quality(
             score = min(1.0, score * AUTHORITY_BOOST)
         elif sensitive and HYPE_PATTERN.search(title):
             score *= HYPE_PENALTY
-        if overview and (LECTURE_TITLE.search(title) or detect_level(title) == "advanced"):
+        lecture = LECTURE_TITLE.search(title) or LECTURE_CHANNEL.search((channel or "").lower())
+        if overview and not is_authority(channel) and (lecture or detect_level(title) == "advanced"):
             score *= LEVEL_PENALTY
         promo = PROMO_PATTERN.search(title)
         if promo and promo.group(0) not in query_lower:
