@@ -62,16 +62,31 @@ def test_authority_hint_matches_the_kind_of_search():
     ("Lecture 1: Introduction to Machine Learning", True),
     ("MIT 6.034 Artificial Intelligence, Fall 2010", True),
     ("Advanced Machine Learning: a deep dive into transformers", True),
+    ("UofT Intro to Machine Learning, Winter 2026", True),
+    ("Stanford CS329Z Engineering AI Agents", True),
     ("Machine Learning Explained in 100 Seconds", False),
     ("What is Machine Learning?", False),
 ])
 def test_overview_searches_lower_lectures_and_advanced_videos(title, lowered):
     from app.quality import LEVEL_PENALTY
 
-    out = apply_quality("machine learning explained", {"a": 0.8}, {"a": (title, "Some Channel")})["a"]
+    out = apply_quality("machine learning explained", {"a": 0.8}, {"a": (title, "StatQuest")})["a"]
     assert out == pytest.approx(0.8 * LEVEL_PENALTY if lowered else 0.8)
 
 
 def test_lectures_are_untouched_when_the_search_is_not_an_overview():
     meta = {"a": ("Stanford CS229: Machine Learning Lecture 1", "Stanford Online")}
     assert apply_quality("stanford machine learning course", {"a": 0.8}, meta) == {"a": 0.8}
+
+
+def test_university_channels_count_as_lectures_for_overview_searches():
+    from app.quality import LEVEL_PENALTY
+
+    meta = {"a": ("Machine Learning Systems", "CS Learn at CMU"), "b": ("Machine Learning", "StatQuest with Josh Starmer")}
+    out = apply_quality("ai for beginners", {"a": 0.8, "b": 0.8}, meta)
+    assert out == {"a": pytest.approx(0.8 * LEVEL_PENALTY), "b": 0.8}
+
+
+def test_trusted_health_channels_are_not_treated_as_lectures():
+    meta = {"a": ("Diabetes explained", "Harvard Health Publishing")}
+    assert apply_quality("diabetes explained", {"a": 0.7}, meta) == {"a": pytest.approx(0.7 * AUTHORITY_BOOST)}
