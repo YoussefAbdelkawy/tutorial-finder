@@ -28,7 +28,8 @@ const FILTERS = {
 };
 const SOURCE_NAMES = {
   hackernews: "Hacker News", stackexchange: "Stack Exchange", web: "Web search", websearch: "Web search",
-  discourse: "Forums", awesome_lists: "Curated lists", devto: "DEV", youtube: "YouTube",
+  discourse: "Forums", awesome_lists: "Curated lists", devto: "DEV", youtube: "YouTube", youtubesearch: "YouTube search",
+  videosearch: "Video search",
 };
 const HINT = hint.textContent;
 const SLOW_MS = 400; // only show the spinner if the answer isn't instant
