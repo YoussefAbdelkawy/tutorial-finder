@@ -47,3 +47,11 @@ def test_promo_titles_are_lowered_unless_asked_for():
 
 def test_boost_never_goes_above_one():
     assert apply_quality("cpr steps", {"a": 0.95}, {"a": ("How to do CPR", "British Red Cross")}) == {"a": 1.0}
+
+
+def test_authority_hint_matches_the_kind_of_search():
+    from app.quality import HEALTH_HINT, MONEY_HINT, authority_hint
+
+    assert authority_hint("first aid for burns") == HEALTH_HINT
+    assert authority_hint("how to file taxes") == MONEY_HINT
+    assert authority_hint("knife skills basics") is None

@@ -50,6 +50,22 @@ def _words(text: str) -> set[str]:
     return set(re.findall(r"[a-z0-9]+", text.lower()))
 
 
+MONEY_WORDS = frozenset(
+    "tax taxes irs invest investing investment stock stocks index fund funds etf budget budgeting debt loan loans "
+    "mortgage credit retirement pension 401k ira insurance savings bank crypto bitcoin money salary".split()
+)
+HEALTH_HINT = "Mayo Clinic OR NHS OR Cleveland Clinic OR Red Cross"
+MONEY_HINT = "IRS OR Investopedia OR Khan Academy"
+
+
+def authority_hint(query: str) -> str | None:
+    """Words to add to a second video search so trusted channels are among the candidates."""
+    words = _words(query)
+    if not words & SENSITIVE_WORDS:
+        return None
+    return MONEY_HINT if words & MONEY_WORDS else HEALTH_HINT
+
+
 def is_sensitive(query: str) -> bool:
     return bool(_words(query) & SENSITIVE_WORDS)
 
