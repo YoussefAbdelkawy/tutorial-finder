@@ -1,0 +1,79 @@
+"""Trust signals that don't come from recommendations: who made the video, and how it's sold.
+
+Health, money and safety searches ("how to lower blood pressure", "file taxes",
+"first aid for burns") are where a wrong video can hurt someone. For those, a
+video from a known authority (Mayo Clinic, NHS, Red Cross, IRS...) gets its
+relevance raised by AUTHORITY_BOOST, and clickbait promises ("instantly",
+"miracle", "supplements doctors won't tell you") are lowered by HYPE_PENALTY.
+
+On every search, a title that sells something (review, unboxing, discount
+code, "% off") is lowered by PROMO_PENALTY, unless the search asked for it
+("best camera review").
+"""
+
+import re
+from collections.abc import Mapping
+
+AUTHORITY_BOOST = 1.25
+HYPE_PENALTY = 0.7
+PROMO_PENALTY = 0.75
+
+SENSITIVE_WORDS = frozenset(
+    "health medical medicine doctor symptom symptoms pain ache injury blood pressure heart stroke diabetes cholesterol "
+    "cancer anxiety depression mental therapy sleep insomnia diet fasting weight vaccine vaccines cpr aid burn burns "
+    "wound choking pregnancy baby infant fever allergy asthma migraine headache medication dose "
+    "tax taxes irs invest investing investment stock stocks index fund funds etf budget budgeting debt loan loans "
+    "mortgage credit retirement pension 401k ira insurance savings bank crypto bitcoin money salary "
+    "legal law lawyer contract visa immigration".split()
+)
+# Channel names (lowercase, matched as whole words) of public health bodies, hospitals,
+# governments and long-standing educators.
+AUTHORITY_CHANNELS = (
+    "mayo clinic", "cleveland clinic", "nhs", "cdc", "world health organization", "american heart association",
+    "red cross", "st john ambulance", "johns hopkins", "harvard", "stanford medicine", "osmosis", "nucleus medical media",
+    "khan academy", "crash course", "crashcourse", "ted-ed", "resuscitation council", "british heart foundation",
+    "irsvideos", "irs", "hmrc", "investopedia", "consumer financial protection bureau", "federal reserve",
+    "the plain bagel", "ben felix", "two cents", "nerdwallet", "the money guy show",
+)
+HYPE_PATTERN = re.compile(
+    r"\b(instant(ly)?|miracle|cure[sd]?|secret|tricks?|hacks?|doctors? (don'?t|won'?t|hate)|supplements?|"
+    r"in (1|one|24) (day|hour|night)s?|overnight|they don'?t want you)\b"
+)
+PROMO_PATTERN = re.compile(
+    r"\b(review|reviews|unboxing|sponsored|discount|coupon|promo|giveaway|buy now|on sale|deal|deals|"
+    r"best courses|course review|\d+% off)\b"
+)
+_AUTHORITY_PATTERN = re.compile(r"\b(" + "|".join(re.escape(name) for name in AUTHORITY_CHANNELS) + r")\b")
+
+
+def _words(text: str) -> set[str]:
+    return set(re.findall(r"[a-z0-9]+", text.lower()))
+
+
+def is_sensitive(query: str) -> bool:
+    return bool(_words(query) & SENSITIVE_WORDS)
+
+
+def is_authority(channel: str | None) -> bool:
+    return bool(channel) and bool(_AUTHORITY_PATTERN.search(channel.lower()))
+
+
+def apply_quality(
+    query: str, relevance: Mapping[str, float], meta: Mapping[str, tuple[str | None, str | None]]
+) -> dict[str, float]:
+    """relevance adjusted for who made each video and whether its title sells something."""
+    sensitive = is_sensitive(query)
+    query_lower = query.lower()
+    out = {}
+    for vid, score in relevance.items():
+        title, channel = meta.get(vid, (None, None))
+        title = (title or "").lower()
+        if sensitive and is_authority(channel):
+            score = min(1.0, score * AUTHORITY_BOOST)
+        elif sensitive and HYPE_PATTERN.search(title):
+            score *= HYPE_PENALTY
+        promo = PROMO_PATTERN.search(title)
+        if promo and promo.group(0) not in query_lower:
+            score *= PROMO_PENALTY
+        out[vid] = score
+    return out
