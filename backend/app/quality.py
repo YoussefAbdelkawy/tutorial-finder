@@ -6,6 +6,11 @@ video from a known authority (Mayo Clinic, NHS, Red Cross, IRS...) gets its
 relevance raised by AUTHORITY_BOOST, and clickbait promises ("instantly",
 "miracle", "supplements doctors won't tell you") are lowered by HYPE_PENALTY.
 
+A search for an overview ("machine learning explained", "ai for beginners",
+"what is an index fund") lowers university lectures and advanced videos by
+LEVEL_PENALTY: curated lists are full of semester-long courses, which are
+great, but not what someone asking for an explainer wants first.
+
 On every search, a title that sells something (review, unboxing, discount
 code, "% off") is lowered by PROMO_PENALTY, unless the search asked for it
 ("best camera review").
@@ -14,9 +19,12 @@ code, "% off") is lowered by PROMO_PENALTY, unless the search asked for it
 import re
 from collections.abc import Mapping
 
+from app.levels import detect_level
+
 AUTHORITY_BOOST = 1.25
 HYPE_PENALTY = 0.7
 PROMO_PENALTY = 0.75
+LEVEL_PENALTY = 0.7
 
 SENSITIVE_WORDS = frozenset(
     "health medical medicine doctor symptom symptoms pain ache injury blood pressure heart stroke diabetes cholesterol "
@@ -42,6 +50,14 @@ HYPE_PATTERN = re.compile(
 PROMO_PATTERN = re.compile(
     r"\b(review|reviews|unboxing|sponsored|discount|coupon|promo|giveaway|buy now|on sale|deal|deals|"
     r"best courses|course review|\d+% off)\b"
+)
+OVERVIEW_QUERY = re.compile(
+    r"\b(explained|explain|for (absolute |complete )?beginners?|beginners?|what is|what are|how does|how do .{1,20} work|"
+    r"intro|introduction|basics|simply|eli5|like i'?m 5|101|for dummies|overview)\b"
+)
+LECTURE_TITLE = re.compile(
+    r"\b(lecture|lec ?\d+|cs ?\d{3}|\d+\.\d{3,}|semester|graduate|phd|seminar|guest lecture|"
+    r"(stanford|mit|cmu|harvard|berkeley|caltech|oxford|cambridge) (cs|course|lecture|online))\b"
 )
 _AUTHORITY_PATTERN = re.compile(r"\b(" + "|".join(re.escape(name) for name in AUTHORITY_CHANNELS) + r")\b")
 
@@ -80,6 +96,7 @@ def apply_quality(
     """relevance adjusted for who made each video and whether its title sells something."""
     sensitive = is_sensitive(query)
     query_lower = query.lower()
+    overview = bool(OVERVIEW_QUERY.search(query_lower))
     out = {}
     for vid, score in relevance.items():
         title, channel = meta.get(vid, (None, None))
@@ -88,6 +105,8 @@ def apply_quality(
             score = min(1.0, score * AUTHORITY_BOOST)
         elif sensitive and HYPE_PATTERN.search(title):
             score *= HYPE_PENALTY
+        if overview and (LECTURE_TITLE.search(title) or detect_level(title) == "advanced"):
+            score *= LEVEL_PENALTY
         promo = PROMO_PATTERN.search(title)
         if promo and promo.group(0) not in query_lower:
             score *= PROMO_PENALTY
