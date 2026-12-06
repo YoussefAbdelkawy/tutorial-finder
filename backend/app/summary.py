@@ -5,8 +5,9 @@ So people can decide before they click:
      each becomes a bullet with its start time, so the card can link to it.
   2. Otherwise a list the creator wrote (ingredients, steps, "- topic" lines).
   3. Otherwise the first sentences of the description.
-Links, hashtags and self-promotion ("subscribe", "follow me", "affiliate",
-"sponsored", social handles) are left out. A description with nothing useful
+Links, hashtags, self-promotion ("subscribe", "follow me", "affiliate",
+"sponsored", social handles), disclaimers, keyword lists ("No Sugar | No Oil |
+Gluten-Free") and lines that just repeat the title are left out. A description with nothing useful
 gives no bullets, and the card shows none.
 """
 
@@ -25,6 +26,11 @@ PROMO = re.compile(
     r"check out my|join (my|this) channel|newsletter|support the channel|music by|camera|gear i use)",
     re.IGNORECASE,
 )
+NOT_CONTENT = re.compile(
+    r"(disclaimer|not (intended as |provide |a substitute for )?(professional|medical|financial|legal) advice|"
+    r"copyright|all rights reserved|fair use|for (informational|educational) purposes)",
+    re.IGNORECASE,
+)
 SKIP_CHAPTERS = re.compile(r"^(intro(duction)?|outro|end( screen)?|ending|thanks for watching)\b", re.IGNORECASE)
 
 
@@ -40,11 +46,23 @@ def _short(text: str) -> str:
     return text if len(text) <= BULLET_CHARS else text[: BULLET_CHARS - 1].rsplit(" ", 1)[0] + "…"
 
 
-def summarize(description: str | None) -> list[dict]:
+def _words(text: str) -> set[str]:
+    return set(re.findall(r"[a-z0-9]+", text.lower()))
+
+
+def _is_noise(line: str, title_words: set[str]) -> bool:
+    if PROMO.search(line) or NOT_CONTENT.search(line) or line.count("|") >= 2:
+        return True
+    words = _words(line)
+    return bool(title_words) and len(words) >= 3 and len(words & title_words) >= 0.7 * len(words)  # the title again
+
+
+def summarize(description: str | None, title: str | None = None) -> list[dict]:
     """[{"text": ..., "at": seconds or None}, ...], at most MAX_BULLETS."""
     if not description:
         return []
-    lines = [line for line in description.splitlines() if line.strip()]
+    title_words = _words(title or "")
+    lines = [line for line in description.splitlines() if line.strip() and not _is_noise(line, title_words)]
 
     chapters = []
     for line in lines:

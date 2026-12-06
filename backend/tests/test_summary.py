@@ -51,3 +51,13 @@ def test_empty_or_promotion_only_descriptions_give_nothing():
 def test_long_bullets_are_cut_at_a_word():
     out = summarize("0:00 a\n1:00 " + "word " * 40 + "\n2:00 b")
     assert len(out[1]["text"]) <= 90 and out[1]["text"].endswith("…")
+
+
+def test_disclaimers_keyword_lists_and_title_repeats_are_skipped():
+    title = "How to make healthy cookies | No Sugar cookies | healthy cookies for kids"
+    description = """Healthy Oats Chocolate Cookies No Sugar | No Oil | Gluten-Free | Eggless
+How to make healthy cookies for kids
+Disclaimer: This video does not provide professional medical advice, diagnosis or treatment.
+These soft cookies use oats, banana and cocoa. They bake in twelve minutes."""
+    assert [b["text"] for b in summarize(description, title)] == [
+        "These soft cookies use oats, banana and cocoa.", "They bake in twelve minutes."]
