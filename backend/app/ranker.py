@@ -19,7 +19,10 @@ TurboTax, kevinstratvert.com for Kevin Stratvert) is promoting, not
 recommending, so its mention keeps the video as a candidate but adds no trust.
 
 Removed or private videos are dropped. Re-uploads (same title and about the
-same length) are merged into one card so their recommendations add up.
+same length, or same title and channel) are merged into one card so their
+recommendations add up. So that one channel or one web page can't fill the
+page, a channel or a recommending site gets at most MAX_PER_SOURCE places
+before every other video has had its turn.
 """
 
 import math
@@ -43,6 +46,7 @@ MAX_QUOTES = 2
 MAX_WARNINGS = 2
 QUOTE_CHARS = 220
 REUPLOAD_SECONDS = 5  # durations this close count as the same video
+MAX_PER_SOURCE = 2  # places per channel and per recommending site, before the rest get a turn
 _VOTE_STRENGTH = {"against": 2, "for": 1, "none": 0}  # a person's strongest vote wins
 
 
@@ -140,7 +144,7 @@ def find_reuploads(videos: dict[str, VideoIn], mention_count: dict[str, int]) ->
     """Map each re-upload's ID to the copy we keep (the one with the most mentions)."""
     groups: dict[str, list[VideoIn]] = defaultdict(list)
     for v in videos.values():
-        if _title_key(v.title) and v.duration_s:
+        if _title_key(v.title) and (v.duration_s or v.channel):
             groups[_title_key(v.title)].append(v)
     alias: dict[str, str] = {}
     for copies in groups.values():
@@ -149,7 +153,9 @@ def find_reuploads(videos: dict[str, VideoIn], mention_count: dict[str, int]) ->
             if keep.video_id in alias:
                 continue
             for other in copies[keep_i + 1:]:
-                if other.video_id not in alias and abs(other.duration_s - keep.duration_s) <= REUPLOAD_SECONDS:
+                same_length = bool(keep.duration_s and other.duration_s) and abs(other.duration_s - keep.duration_s) <= REUPLOAD_SECONDS
+                same_channel = bool(keep.channel) and (other.channel or "").lower() == keep.channel.lower()
+                if other.video_id not in alias and (same_length or same_channel):
                     alias[other.video_id] = keep.video_id
     return alias
 
@@ -277,4 +283,20 @@ def rank(
             )
         )
     results.sort(key=lambda r: (-r.score, -r.recommenders, r.video_id))
-    return results
+    return spread_out(results, {vid: v.channel for vid, v in videos.items()})
+
+
+def spread_out(results: list[Ranked], channels: dict[str, str | None]) -> list[Ranked]:
+    """Keep the order, but move a channel's or a site's 3rd video (and later ones) after everyone else's."""
+    seen: dict[str, int] = defaultdict(int)
+    first, later = [], []
+    for r in results:
+        keys = [f"channel:{channels[r.video_id].lower()}"] if channels.get(r.video_id) else []
+        keys += [f"site:{r.sites[0]}"] if len(r.sites) == 1 else []  # one page carrying it, not a crowd
+        if any(seen[k] >= MAX_PER_SOURCE for k in keys):
+            later.append(r)
+            continue
+        for k in keys:
+            seen[k] += 1
+        first.append(r)
+    return first + later

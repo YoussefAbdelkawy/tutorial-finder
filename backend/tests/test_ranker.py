@@ -191,3 +191,22 @@ def test_own_site_promotes_but_does_not_recommend():
 def test_why_counts_people_and_web_pages_separately():
     mentions = [m("a", author="a"), m("a", author=None, site="realpython.com")]
     assert rank({"a": 0.9}, mentions, {}, now=NOW)[0].why == "Recommended by 1 person and 1 web page on 2 sites"
+
+
+def test_same_title_and_channel_is_one_card_even_with_another_length():
+    videos = {"a": VideoIn("a", title="How To Make Bread At Home", duration_s=300, channel="Jamie Oliver"),
+              "b": VideoIn("b", title="How to make bread at home", duration_s=420, channel="Jamie Oliver"),
+              "c": VideoIn("c", title="How To Make Bread At Home", duration_s=600, channel="Someone Else")}
+    out = rank({"a": 0.9, "b": 0.9, "c": 0.9}, [m("a", author="x"), m("a", author="y"), m("b"), m("c")], videos, now=NOW)
+    assert ids(out) == ["a", "c"] and out[0].merged_ids == ["b"]
+
+
+def test_one_channel_or_site_gets_two_places_before_the_rest():
+    videos = {v: VideoIn(v, title=f"Pivot tables {v}", channel="Big Channel") for v in "abc"}
+    videos |= {v: VideoIn(v, title=f"Excel {v}", channel=f"Channel {v}") for v in "def"}
+    relevance = {"a": 0.95, "b": 0.94, "c": 0.93, "d": 0.9, "e": 0.89, "f": 0.88}
+    mentions = [m(v, author=None, site="gmu.edu") for v in "abc"] + [m("d", site="one.com", author=None),
+                                                                       m("e", site="gmu.edu", author=None),
+                                                                       m("f", site="two.com", author=None)]
+    # a and b fill both the channel's and gmu.edu's two places, so c (same channel) and e (gmu.edu) wait
+    assert ids(rank(relevance, mentions, videos, now=NOW)) == ["a", "b", "d", "f", "c", "e"]
