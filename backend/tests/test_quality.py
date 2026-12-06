@@ -145,3 +145,28 @@ def test_videos_marked_outdated_are_lowered():
     out = apply_quality("blender donut tutorial", {"old": 0.9, "new": 0.8}, meta)
     assert out == {"old": pytest.approx(0.9 * OUTDATED_PENALTY), "new": 0.8}
     assert apply_quality("old blender donut tutorial", {"old": 0.9}, meta) == {"old": 0.9}
+
+
+def test_old_versions_are_lowered_when_a_newer_one_is_in_the_results():
+    from app.quality import OLD_VERSION_PENALTY
+
+    meta = {
+        "mc112": ("How to build a redstone door in Minecraft 1.12", None),
+        "mc121": ("Redstone door tutorial Minecraft 1.21", None),
+        "b279": ("Blender 2.79 beginner tutorial", None),
+        "b42": ("Blender 4.2 beginner tutorial", None),
+        "py38": ("Python 3.8 basics", None),
+        "py312": ("Python 3.12 basics", None),
+        "y2019": ("Excel 2019 pivot tables", None),
+        "y2024": ("Excel 2024 pivot tables", None),
+    }
+    from app.quality import old_versions
+
+    assert old_versions({v: t.lower() for v, (t, _) in meta.items()}) == {"mc112", "b279", "y2019"}
+    out = apply_quality("blender tutorial", {"b279": 0.8, "b42": 0.8}, meta)
+    assert out == {"b279": pytest.approx(0.8 * OLD_VERSION_PENALTY), "b42": 0.8}
+
+
+def test_a_search_naming_a_version_keeps_old_versions():
+    meta = {"a": ("Minecraft 1.12 redstone", None), "b": ("Minecraft 1.21 redstone", None)}
+    assert apply_quality("minecraft 1.12 redstone", {"a": 0.8, "b": 0.8}, meta) == {"a": 0.8, "b": 0.8}
