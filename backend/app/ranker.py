@@ -59,7 +59,9 @@ MAX_QUOTES = 2
 MAX_WARNINGS = 2
 QUOTE_CHARS = 220
 REUPLOAD_SECONDS = 5  # durations this close count as the same video
+MIN_VIEWER_WARNINGS = 2  # one unhappy commenter isn't a warning; two or more are shown
 MAX_PER_SOURCE = 2  # places per channel and per recommending site, before the rest get a turn
+VIEWER_SITE = "YouTube comments"  # app/comments.SITE: every video has its own, so it isn't one source
 _VOTE_STRENGTH = {"against": 2, "for": 1, "none": 0}  # a person's strongest vote wins
 
 
@@ -198,8 +200,22 @@ def _quote(m: MentionIn) -> dict:
     return {"text": _clip(m.text), "url": m.url, "site": m.site}
 
 
-def _why(people: int, pages: int, sites: list[str], curated: bool, warnings: int, popular: bool = False) -> str:
-    """people: named posters (Reddit, Stack Exchange...); pages: web pages, which have no author."""
+def _why(people: int, pages: int, sites: list[str], curated: bool, warnings: int, popular: bool = False,
+         viewers: int = 0) -> str:
+    """people: named posters (Reddit, Stack Exchange...); pages: web pages, which have no author;
+    viewers: commenters on the video who say it worked or helped."""
+    why = _why_community(people, pages, sites, curated, warnings, popular)
+    if not viewers:
+        return why
+    said = f"{viewers} viewer{'s' if viewers > 1 else ''} say{'s' if viewers == 1 else ''} it worked or helped"
+    if why.startswith("Matches your search"):
+        return said[0].upper() + said[1:]
+    if why.startswith("No recommendations"):
+        return f"{said[0].upper() + said[1:]}. {warnings} warning{'s' if warnings > 1 else ''}"
+    return f"{why}. {said[0].upper() + said[1:]}"
+
+
+def _why_community(people: int, pages: int, sites: list[str], curated: bool, warnings: int, popular: bool) -> str:
     where = sites[0] if len(sites) == 1 else f"{len(sites)} sites"
     if people == 0 and pages == 0 and not warnings and popular:
         why = "Matches your search and is popular on YouTube. Nobody has recommended it yet"
@@ -284,6 +300,8 @@ def rank(
 
         fans = [m for m in people.values() if m.vote != "against" and Tier(m.tier).recommends]
         critics = [m for m in people.values() if m.vote == "against" and Tier(m.tier).recommends]
+        if sum(m.tier == Tier.VIEWER for m in critics) < MIN_VIEWER_WARNINGS:
+            critics = [m for m in critics if m.tier != Tier.VIEWER]
         site_counts: dict[str, int] = defaultdict(int)
         for m in fans:
             site_counts[m.site] += 1
@@ -307,8 +325,10 @@ def rank(
                 trust=round(trust, 3),
                 recommenders=recommenders,
                 sites=sites,
-                why=_why(sum(1 for m in fans if not _is_page(m)), sum(1 for m in fans if _is_page(m)), sites, curated,
-                         len(critics), popular=(views or 0) >= POPULAR_VIEWS),
+                why=_why(sum(1 for m in fans if not _is_page(m) and m.tier != Tier.VIEWER),
+                         sum(1 for m in fans if _is_page(m) and m.tier != Tier.VIEWER),
+                         [s for s in sites if s != VIEWER_SITE], curated, len(critics),
+                         popular=(views or 0) >= POPULAR_VIEWS, viewers=sum(1 for m in fans if m.tier == Tier.VIEWER)),
                 level=(levels or {}).get(vid) or detect_level(video.title if video else None, [m.text for m in ms]),
                 quotes=quotes,
                 warnings=warnings,
@@ -326,7 +346,7 @@ def spread_out(results: list[Ranked], channels: dict[str, str | None]) -> list[R
     first, later = [], []
     for r in results:
         keys = [f"channel:{channels[r.video_id].lower()}"] if channels.get(r.video_id) else []
-        keys += [f"site:{r.sites[0]}"] if len(r.sites) == 1 else []  # one page carrying it, not a crowd
+        keys += [f"site:{r.sites[0]}"] if len(r.sites) == 1 and r.sites[0] != VIEWER_SITE else []  # one page, not a crowd
         if any(seen[k] >= MAX_PER_SOURCE for k in keys):
             later.append(r)
             continue
