@@ -22,10 +22,11 @@ class Tier(IntEnum):
     VOTED = 2  # community votes: Stack Exchange, Hacker News, Reddit, forums
     ARTICLE = 3  # articles and blog posts found through web search
     SEARCH = 4  # a video a search engine matched to the query: a candidate, not a recommendation
+    VIEWER = 5  # someone who watched it, in its YouTube comments (app/comments.py): many count, one barely
 
     @property
     def weight(self) -> float:
-        return {Tier.CURATED: 3.0, Tier.VOTED: 1.5, Tier.ARTICLE: 1.0, Tier.SEARCH: 0.0}[self]
+        return {Tier.CURATED: 3.0, Tier.VOTED: 1.5, Tier.ARTICLE: 1.0, Tier.SEARCH: 0.0, Tier.VIEWER: 0.25}[self]
 
     @property
     def recommends(self) -> bool:

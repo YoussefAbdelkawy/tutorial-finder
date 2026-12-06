@@ -27,6 +27,7 @@ from app.config import Settings
 from app.intent import apply_build_intent
 from app.models import Mention, MentionScore, Search, SearchMention, SearchResult, Video
 from app.pipeline.search import normalise, run_search
+from app.comments import viewer_mentions
 from app.quality import apply_quality, from_lecture_list
 from app.ranker import MentionIn, VideoIn, rank
 from app.relevance import Embedder, keyword_relevance, score_videos, video_text
@@ -40,6 +41,7 @@ from app.youtube_meta import decode_text, fetch_metadata, is_watchable
 log = logging.getLogger(__name__)
 
 MAX_RESULTS = 30
+COMMENT_CANDIDATES = 20  # read the comments of this many best matches (1 YouTube quota unit each)
 TRANSCRIPT_TOP = 3  # look inside the captions of this many top videos
 
 
@@ -222,11 +224,17 @@ async def find_videos(
     lecture_ids = {i for i in ids if from_lecture_list(urls.get(i, []))}
     relevance = apply_quality(query_fixed, apply_build_intent(query_fixed, relevance, meta), meta, lecture_ids)
 
+    # What viewers say in the comments of the best matches (the only signal most everyday topics have).
+    best = sorted((i for i in ids if not is_playlist(i) and videos[i].status == "ok"), key=lambda i: -relevance.get(i, 0))
+    viewers = await viewer_mentions(session, client, settings.youtube_api_key, best[:COMMENT_CANDIDATES],
+                                    {i: videos[i].channel_id for i in best[:COMMENT_CANDIDATES]})
+    lap("comments")
+
     ranked = rank(
         relevance,
         [MentionIn(video_id=m.video_id, source=m.source, site=m.site, tier=m.tier, url=m.url,
                    text=m.text_snippet or "", vote=votes[m.id], author=m.author, upvotes=m.upvotes,
-                   posted_at=_aware(m.posted_at), start_s=m.start_s) for m in mentions],
+                   posted_at=_aware(m.posted_at), start_s=m.start_s) for m in mentions] + viewers,
         {i: VideoIn(i, title=v.title, duration_s=v.duration_s, published_at=_aware(v.published_at), status=v.status,
                     channel=v.channel, view_count=v.view_count)
          for i, v in videos.items()},

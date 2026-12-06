@@ -1,0 +1,146 @@
+"""What viewers say in a video's YouTube comments, as recommendations and warnings.
+
+Stack Exchange, Hacker News and forums rarely link videos about cookies, guitar
+or taxes, so most everyday searches had no recommendations at all. The people
+who already watched each video are a signal for every topic: "made these
+twice, came out perfect" or "finally understood recursion" says the video did
+its job, and "didn't work for me" or "outdated" says it didn't.
+
+For the best candidates we read the top comments (YouTube's own "top" order,
+commentThreads.list, 1 quota unit per video, cached a week) and keep the ones
+that clearly praise or warn, using the same rules as other mentions plus a few
+viewer phrasings ("worked for me", "came out great", "thank you so much").
+Each viewer counts once, with a small weight (Tier.VIEWER): many viewers saying
+it worked count, a single comment doesn't outweigh a community pick. The
+creator's own replies and very short comments ("first!", "nice") are ignored.
+"""
+
+import asyncio
+import logging
+import re
+from datetime import UTC, datetime
+
+import httpx
+from sqlalchemy.orm import Session
+
+from app.cache import cached_fetch
+from app.ranker import MentionIn
+from app.sources.base import Tier
+from app.votes import classify_vote
+from app.youtube_meta import API, decode_text
+
+log = logging.getLogger(__name__)
+
+SOURCE = "youtube_comments"
+SITE = "YouTube comments"
+COMMENTS_PER_VIDEO = 30
+MIN_WORDS = 4  # "nice", "first!" and "love it" say nothing about whether it worked
+TOTAL_TIMEOUT_S = 3.0
+CACHE_TTL_S = 7 * 24 * 3600
+QUOTA_ERRORS = ("quotaExceeded", "dailyLimitExceeded", "rateLimitExceeded")
+
+# Viewer phrasings the general rules in app/votes.py don't cover.
+VIEWER_FOR = re.compile(
+    r"\b(worked (?:for me|perfectly|great|like a charm)|it worked|this worked|works (?:perfectly|great)|"
+    r"came out (?:great|perfect|amazing|so good|delicious|really good)|turned out (?:great|perfect|amazing|so good|delicious)|"
+    r"(?:made|tried|baked|cooked) (?:this|these|it|them)\b.{0,40}\b(?:delicious|perfect|amazing|loved|so good|great)|"
+    r"thank you so much|thanks so much|easy to follow|so easy|step by step|finally (?:understand|got|learned)|"
+    r"best (?:recipe|tutorial|explanation|video|guide|lesson) (?:on|i've|i have|ever)|"
+    r"(?:learned|learnt) more (?:in|from) this|better than my (?:teacher|professor|class))",
+    re.IGNORECASE,
+)
+VIEWER_AGAINST = re.compile(
+    r"\b(didn'?t work|did not work|doesn'?t work|not working|failed|confusing|too fast|hard to follow|"
+    r"came out (?:bad|terrible|dry|burnt|flat|wrong)|turned out (?:bad|terrible|dry|burnt|flat)|"
+    r"(?:missing|skipped) (?:a )?steps?|clickbait|waste of time)",
+    re.IGNORECASE,
+)
+
+
+def viewer_vote(text: str) -> str:
+    """for / against / none for one comment."""
+    if len(text.split()) < MIN_WORDS:
+        return "none"
+    if VIEWER_AGAINST.search(text):
+        return "against"
+    if VIEWER_FOR.search(text):
+        return "for"
+    vote = classify_vote(text, SOURCE)
+    return "none" if vote.self_promo else vote.vote
+
+
+def to_mentions(video_id: str, items: list[dict], channel_id: str | None = None) -> list[MentionIn]:
+    """Comments that clearly praise or warn, as mentions from viewers."""
+    mentions = []
+    for item in items:
+        top = ((item.get("snippet") or {}).get("topLevelComment") or {})
+        snippet = top.get("snippet") or {}
+        author_channel = (snippet.get("authorChannelId") or {}).get("value")
+        if channel_id and author_channel == channel_id:
+            continue  # the creator praising their own video
+        text = decode_text(snippet.get("textDisplay") or snippet.get("textOriginal") or "") or ""
+        text = re.sub(r"\s+", " ", text).strip()
+        vote = viewer_vote(text)
+        if vote == "none":
+            continue
+        mentions.append(MentionIn(
+            video_id=video_id, source=SOURCE, site=SITE, tier=Tier.VIEWER,
+            url=f"https://www.youtube.com/watch?v={video_id}&lc={top.get('id', '')}",
+            text=text, vote=vote, author=snippet.get("authorDisplayName") or author_channel or top.get("id"),
+            upvotes=snippet.get("likeCount"), posted_at=_time(snippet.get("publishedAt")),
+        ))
+    return mentions
+
+
+def _time(value: str | None) -> datetime | None:
+    if not value:
+        return None
+    try:
+        return datetime.fromisoformat(value.replace("Z", "+00:00")).astimezone(UTC)
+    except ValueError:
+        return None
+
+
+async def viewer_mentions(
+    session: Session | None,
+    client: httpx.AsyncClient,
+    api_key: str,
+    video_ids: list[str],
+    channel_ids: dict[str, str | None] | None = None,
+) -> list[MentionIn]:
+    """Praise and warnings from the top comments of each video. Never raises: no comments, no mentions."""
+    if not api_key or not video_ids:
+        return []
+    channel_ids = channel_ids or {}
+
+    async def one(video_id: str) -> list[dict]:
+        params = {"part": "snippet", "videoId": video_id, "order": "relevance",
+                  "maxResults": COMMENTS_PER_VIDEO, "textFormat": "plainText"}
+
+        async def call() -> dict:
+            response = await client.get(f"{API}/commentThreads", params=params, timeout=TOTAL_TIMEOUT_S,
+                                        headers={"X-Goog-Api-Key": api_key})
+            if response.status_code == 403 and "commentsDisabled" in response.text:
+                return {"items": []}  # remembered: comments are off for this video
+            response.raise_for_status()
+            return response.json()
+
+        data = await (cached_fetch(session, SOURCE, params, call, ttl_seconds=CACHE_TTL_S) if session else call())
+        return data.get("items", [])
+
+    tasks = {asyncio.ensure_future(one(v)): v for v in video_ids}
+    done, pending = await asyncio.wait(tasks, timeout=TOTAL_TIMEOUT_S)
+    for task in pending:
+        task.cancel()
+    await asyncio.gather(*pending, return_exceptions=True)
+    mentions: list[MentionIn] = []
+    for task in done:
+        video_id = tasks[task]
+        error = task.exception()
+        if error is not None:
+            quota = isinstance(error, httpx.HTTPStatusError) and any(q in error.response.text for q in QUOTA_ERRORS)
+            log.warning("comments %s skipped: %s", video_id, "YouTube quota used up" if quota else type(error).__name__)
+            continue
+        mentions.extend(to_mentions(video_id, task.result(), channel_ids.get(video_id)))
+    log.info("comments: %d praise/warnings from %d of %d videos", len(mentions), len(done), len(video_ids))
+    return mentions
