@@ -17,6 +17,12 @@ def test_fifty_queries_in_ten_topics():
     assert len(queries) == 50 and len(set(queries)) == 50
 
 
+def test_audit_set_has_75_queries_in_15_groups():
+    assert len(benchmark.AUDIT) == 15
+    queries = [q for qs in benchmark.AUDIT.values() for q in qs]
+    assert len(queries) == 75 and len(set(queries)) == 75
+
+
 def test_run_compares_both_sides_and_writes_a_report(monkeypatch, tmp_path):
     engine = create_engine("sqlite://")
     Base.metadata.create_all(engine)
@@ -54,6 +60,7 @@ def test_run_compares_both_sides_and_writes_a_report(monkeypatch, tmp_path):
     assert row.youtube == [{"title": "Golf swing basics & drills", "channel": "Pro",
                             "url": "https://youtu.be/yyyyyyyyyyy", "relevance": 1.0}]
     assert benchmark.summary(rows)[-1].split()[:2] == ["all", "2/10"]
+    assert (row.fixed, row.detected_topic) == ("golf swing basics", "golf")
 
     out = tmp_path / "report.html"
     benchmark.write_html(rows, out)
