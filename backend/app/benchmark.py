@@ -3,6 +3,7 @@
     python -m app.benchmark                      # all 50, our saved results reused when fresh
     python -m app.benchmark --fresh              # search every source again
     python -m app.benchmark --out report.html    # where to write the side-by-side page
+    python -m app.benchmark --set audit --json audit.json   # 75 real-world searches, raw data saved too
 
 For each query it records:
   - our top 5 and YouTube's top 5 (YouTube search API, cached for 24 hours,
@@ -18,9 +19,10 @@ side, so a person can judge the rest. Never prints keys.
 import argparse
 import asyncio
 import html
+import json
 import sys
 import time
-from dataclasses import dataclass, field
+from dataclasses import asdict, dataclass, field
 from pathlib import Path
 
 import httpx
@@ -62,6 +64,43 @@ QUERIES: dict[str, list[str]] = {
 }
 
 
+# 75 searches the way people really type them, for a pre-launch audit: typos, casual wording,
+# questions, comparisons and topics outside QUERIES. 15 groups of 5.
+AUDIT: dict[str, list[str]] = {
+    "typos": ["how to imporve my vollybal serve", "begginer guitr lessons", "pyhton for absolut begginers",
+              "how to make sourdouh bred", "learn japenese fast"],
+    "casual wording": ["im bored teach me something cool", "videos to get better at drawing hands",
+                       "how do i stop procrastinating", "explain bitcoin like im 5", "how to not be awkward"],
+    "app building": ["how to make a todo app in react", "build a discord bot python", "make a mobile app with flutter",
+                     "how to make a 2d game in godot", "build a chrome extension"],
+    "gaming": ["best action video game female mc", "how to get better at valorant aim", "minecraft redstone basics",
+               "elden ring beginner tips", "chess vs go which is harder"],
+    "health": ["how to fix lower back pain", "how to sleep better", "intermittent fasting explained",
+               "how to do cpr", "beginner meditation guide"],
+    "money": ["how to start investing with little money", "how to make a budget", "what is an index fund",
+              "how to do your taxes", "how to negotiate salary"],
+    "home and diy": ["how to fix a leaky faucet", "how to paint a room", "how to unclog a drain",
+                     "how to change a car tire", "how to grow tomatoes"],
+    "sports": ["how to shoot a basketball", "soccer dribbling drills", "how to swim freestyle",
+               "tennis forehand technique", "how to start bouldering"],
+    "creative": ["how to edit videos in davinci resolve", "photoshop for beginners", "how to write a song",
+                 "blender donut tutorial", "how to start a youtube channel"],
+    "school": ["how to study for exams", "world war 2 explained", "how photosynthesis works",
+               "how to write an essay", "statistics for beginners"],
+    "tech help": ["how to build a gaming pc", "excel pivot tables", "how to speed up my laptop",
+                  "how to use chatgpt for coding", "linux command line basics"],
+    "careers": ["how to ace a job interview", "how to write a resume", "learn data analysis for a job",
+                "how to become a ux designer", "public speaking tips"],
+    "cooking": ["how to make fried rice", "how to cook rice perfectly", "vegan meal prep",
+                "how to sharpen a knife", "best pasta recipe"],
+    "entertainment": ["best anime of all time", "movies like interstellar", "best fantasy book series",
+                      "how to get into k-pop", "best podcasts to learn from"],
+    "other languages": ["aprender ingles rapido", "comment apprendre le piano", "تعلم البرمجة للمبتدئين",
+                        "how to learn arabic", "learn german a1"],
+}
+SETS = {"core": QUERIES, "audit": AUDIT}
+
+
 @dataclass
 class Row:
     topic: str
@@ -70,6 +109,9 @@ class Row:
     ours: list[dict] = field(default_factory=list)  # {"title", "url", "why", "relevance", "recommenders"}
     youtube: list[dict] = field(default_factory=list)  # {"title", "url", "channel", "relevance"}
     ours_count: int = 0
+    fixed: str = ""  # the query after typo fixing
+    detected_topic: str = ""
+    sources: list[dict] = field(default_factory=list)  # which sources ran, how many mentions, or why skipped
     timings: dict[str, float] = field(default_factory=dict)  # seconds per step of our search
     error: str = ""
 
@@ -107,8 +149,11 @@ async def run(queries: dict[str, list[str]], fresh: bool) -> list[Row]:
                         page = await find_videos(session, query, client=client, settings=settings, use_cache=not fresh)
                         row.ours_count = len(page.results)
                         row.timings = page.timings
+                        row.fixed, row.detected_topic, row.sources = page.query_fixed, page.topic or "", page.sources
                         row.ours = [{"title": r["title"] or r["video_id"], "url": r["url"], "why": r["why"],
-                                     "recommenders": r["recommenders"]} for r in page.results[:TOP]]
+                                     "recommenders": r["recommenders"], "channel": r.get("channel") or "",
+                                     "sites": r.get("sites") or [], "score": r.get("score")}
+                                    for r in page.results[:TOP]]
                     except Exception as error:  # noqa: BLE001 - one broken query must not stop the report
                         row.error = f"ours: {type(error).__name__}"
                     row.seconds = time.perf_counter() - start
@@ -185,8 +230,10 @@ def main() -> None:
     parser.add_argument("--fresh", action="store_true", help="ignore our saved results and search again")
     parser.add_argument("--out", default="benchmark.html", help="where to write the HTML report")
     parser.add_argument("--topic", action="append", help="only these topics (repeatable)")
+    parser.add_argument("--set", choices=sorted(SETS), default="core", help="core: 50 queries; audit: 75 real-world ones")
+    parser.add_argument("--json", help="also save every row as JSON here, for a closer look")
     args = parser.parse_args()
-    queries = {t: q for t, q in QUERIES.items() if not args.topic or t in args.topic}
+    queries = {t: q for t, q in SETS[args.set].items() if not args.topic or t in args.topic}
     # The server loads the model at start-up, so load it here too: timings then match what a user waits.
     start = time.perf_counter()
     preload()
@@ -194,6 +241,9 @@ def main() -> None:
     rows = asyncio.run(run(queries, args.fresh))
     print("\n" + "\n".join(summary(rows)))
     write_html(rows, Path(args.out))
+    if args.json:
+        Path(args.json).write_text(json.dumps([asdict(r) for r in rows], ensure_ascii=False, indent=1), encoding="utf-8")
+        print(f"JSON: {Path(args.json).resolve()}")
     print(f"\nReport: {Path(args.out).resolve()}")
 
 
