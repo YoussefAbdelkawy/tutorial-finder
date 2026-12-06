@@ -69,3 +69,12 @@ def test_empty_query():
 
 def test_unknown_word_with_no_close_match_is_kept():
     assert fix_query("zxqwvbn tutorial") == "zxqwvbn tutorial"
+
+
+def test_real_word_near_a_topic_word_becomes_that_word():
+    assert fix_query("how to bake bred at home") == "how to bake bread at home"
+
+
+@pytest.mark.parametrize("query", ["aprender ingles rapido", "stand-up comedy jokes"])
+def test_other_languages_and_hyphenated_words_are_left_alone(query):
+    assert fix_query(query) == query

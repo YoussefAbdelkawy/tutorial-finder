@@ -21,6 +21,11 @@ Rules, so we don't "fix" what isn't broken:
     doubled or moved ("begginer" -> "beginner"). That keeps real words the
     dictionary doesn't know ("beatbox", "duolingo", "mangaka") as typed.
     If no close word passes, the word is kept.
+  - A search made mostly of unknown words (3 or more), some with no close English word,
+    is likely another language and is left as typed.
+  - A real word one letter away from a keyword of the search's topic becomes
+    that keyword ("bake bred" -> "bake bread": "bred" is a word, but the
+    search is about cooking and "bread" is a cooking word).
 The dictionary loads once, the first time it's needed (about 2 seconds).
 """
 
@@ -62,14 +67,41 @@ def fix_query(query: str) -> str:
         return query
     speller, protected = _speller()
     words = speller.words
+    tokens = query.split(" ")
+    # Keep short words and words with digits or symbols (python3, c++, node.js, stand-up).
+    unknown = {
+        t for t in tokens if len(t) > MAX_KEPT_LENGTH and t.isalpha() and t not in protected and t not in words
+    }
+    fixes = {t: _best_fix(speller, t) for t in unknown}
+    # Mostly unknown words, some with no close English word: likely another
+    # language ("aprender ingles rapido"), so leave it as typed.
+    if len(unknown) >= 3 and len(unknown) * 2 > len(tokens) and any(fixes[t] == t for t in unknown):
+        return query
+    return " ".join(_fit_topic([fixes.get(t, t) for t in tokens]))
+
+
+def _one_edit(a: str, b: str) -> bool:
+    """True when a and b differ by one added, removed or changed letter."""
+    if abs(len(a) - len(b)) > 1 or a == b:
+        return False
+    if len(a) == len(b):
+        return sum(x != y for x, y in zip(a, b)) == 1
+    short, long = sorted((a, b), key=len)
+    return any(long[:i] + long[i + 1:] == short for i in range(len(long)))
+
+
+def _fit_topic(words: list[str]) -> list[str]:
+    topics = load_topics()
+    topic = topics.detect(" ".join(words))
+    if topic is topics.default:
+        return words
+    keywords = {k for k in topic.keywords if " " not in k and k.isalpha()}
     out = []
-    for token in query.split(" "):
-        # Keep short words and words with digits or symbols (python3, c++, node.js, stand-up).
-        if len(token) <= MAX_KEPT_LENGTH or not token.isalpha() or token in protected or token in words:
-            out.append(token)
-            continue
-        out.append(_best_fix(speller, token))
-    return " ".join(out)
+    for word in words:
+        fits = word.isalpha() and len(word) > MAX_KEPT_LENGTH
+        near = [k for k in keywords if k[0] == word[0] and _one_edit(word, k)] if fits else []
+        out.append(near[0] if word not in keywords and len(near) == 1 else word)
+    return out
 
 
 def _is_subsequence(short: str, long: str) -> bool:
