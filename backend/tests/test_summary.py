@@ -1,0 +1,53 @@
+from app.summary import summarize
+
+CHAPTERS = """Healthy oatmeal cookies in 10 minutes!
+Get the recipe: https://example.com/cookies
+0:00 Intro
+0:25 Mixing the oats and banana
+2:10 Adding chocolate chips
+4:05 Baking and cooling
+6:30 Outro
+Follow me on Instagram @cookies"""
+
+LIST = """Ingredients:
+- 2 ripe bananas
+- 1 cup rolled oats
+- 1/4 cup chocolate chips
+SUBSCRIBE for more! https://youtube.com/c/me"""
+
+PROSE = """In this video I show you how to make soft healthy cookies with no sugar. They take ten minutes and use three ingredients. Hi!
+Business inquiries: me@example.com"""
+
+
+def test_chapters_become_bullets_with_times_without_intro_and_outro():
+    assert summarize(CHAPTERS) == [
+        {"text": "Mixing the oats and banana", "at": 25},
+        {"text": "Adding chocolate chips", "at": 130},
+        {"text": "Baking and cooling", "at": 245},
+    ]
+
+
+def test_hour_long_chapters():
+    text = "0:00 Setup\n12:30 Variables\n1:02:15 Classes"
+    assert [c["at"] for c in summarize(text)] == [0, 750, 3735]
+
+
+def test_a_list_in_the_description_becomes_bullets_without_promotion():
+    assert [b["text"] for b in summarize(LIST)] == ["2 ripe bananas", "1 cup rolled oats", "1/4 cup chocolate chips"]
+
+
+def test_otherwise_the_first_sentences_without_links_or_contact_lines():
+    assert [b["text"] for b in summarize(PROSE)] == [
+        "In this video I show you how to make soft healthy cookies with no sugar.",
+        "They take ten minutes and use three ingredients.",
+    ]
+
+
+def test_empty_or_promotion_only_descriptions_give_nothing():
+    assert summarize(None) == [] and summarize("") == []
+    assert summarize("Subscribe! https://x.com\nInstagram: @me") == []
+
+
+def test_long_bullets_are_cut_at_a_word():
+    out = summarize("0:00 a\n1:00 " + "word " * 40 + "\n2:00 b")
+    assert len(out[1]["text"]) <= 90 and out[1]["text"].endswith("…")

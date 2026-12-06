@@ -124,6 +124,22 @@ function card(result) {
     factLine.append(cc);
   }
   if (!factLine.childElementCount) factLine.remove();
+  const summary = node.querySelector(".summary");
+  const bullets = summary.querySelector("ul");
+  for (const point of result.summary || []) {
+    const li = document.createElement("li");
+    if (point.at != null && !result.is_playlist) {
+      const jump = document.createElement("a"); // a chapter: open the video at that minute
+      jump.href = `https://youtu.be/${result.video_id}?t=${point.at}`;
+      jump.target = "_blank";
+      jump.rel = "noopener";
+      jump.textContent = clock(point.at);
+      li.append(jump, " ");
+    }
+    li.append(point.text);
+    bullets.append(li);
+  }
+  if (!bullets.childElementCount) summary.remove();
   const warnings = node.querySelector(".warnings");
   (result.warnings || []).forEach((w) => warnings.append(said(w, "warning")));
   if (!warnings.childElementCount) warnings.remove();

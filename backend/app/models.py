@@ -101,6 +101,7 @@ class Video(Base):
     region_restriction: Mapped[dict | None] = mapped_column(JSONType)
     level: Mapped[str | None] = mapped_column(String(16))
     thumbnail_url: Mapped[str | None] = mapped_column(Text)
+    summary: Mapped[list | None] = mapped_column(JSONType)  # bullets from the description (app/summary.py)
     meta_fetched_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
 
 

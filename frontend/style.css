@@ -123,6 +123,10 @@ a { color: inherit; }
 .why { margin: .45rem 0 0; color: var(--trust); font-weight: 700; }
 .why.weak { color: var(--muted); }
 .facts { margin: .3rem 0 0; color: var(--muted); font-size: .95rem; display: flex; flex-wrap: wrap; gap: .25rem 1rem; }
+.summary { margin: .45rem 0 0; font-size: .95rem; }
+.summary > summary { cursor: pointer; color: var(--muted); width: fit-content; }
+.summary ul { margin: .35rem 0 0; padding-left: 1.2rem; display: grid; gap: .2rem; max-width: 40rem; }
+.summary a { color: var(--muted); font-variant-numeric: tabular-nums; }
 .badge { border: 1px solid var(--muted); border-radius: 4px; padding: 0 .35rem; }
 .quotes, .warnings { list-style: none; margin: .55rem 0 0; padding: 0; display: grid; gap: .45rem; }
 .quote, .warning { font-size: .95rem; color: var(--muted); padding-left: .8rem; border-left: 3px solid var(--line); max-width: 40rem; }
