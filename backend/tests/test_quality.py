@@ -135,3 +135,13 @@ def test_videos_only_on_course_lists_count_as_lectures_for_overview_searches():
     meta = {"a": ("Machine Learning and Physics", "UniHeidelberg"), "b": ("Machine Learning", "StatQuest")}
     out = apply_quality("machine learning explained", {"a": 0.8, "b": 0.8}, meta, lecture_ids={"a"})
     assert out == {"a": pytest.approx(0.8 * LEVEL_PENALTY), "b": 0.8}
+
+
+def test_videos_marked_outdated_are_lowered():
+    from app.quality import OUTDATED_PENALTY
+
+    meta = {"old": ("Blender 4.0 Beginner Donut Tutorial (Old)", "Blender Guru"),
+            "new": ("Beginner Blender Tutorial 2026", "Blender Guru")}
+    out = apply_quality("blender donut tutorial", {"old": 0.9, "new": 0.8}, meta)
+    assert out == {"old": pytest.approx(0.9 * OUTDATED_PENALTY), "new": 0.8}
+    assert apply_quality("old blender donut tutorial", {"old": 0.9}, meta) == {"old": 0.9}
