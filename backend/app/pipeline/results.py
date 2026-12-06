@@ -224,6 +224,8 @@ async def find_videos(
     lecture_ids = {i for i in ids if from_lecture_list(urls.get(i, []))}
     relevance = apply_quality(query_fixed, apply_build_intent(query_fixed, relevance, meta), meta, lecture_ids)
 
+    lap("relevance")
+
     # What viewers say in the comments of the best matches (the only signal most everyday topics have).
     best = sorted((i for i in ids if not is_playlist(i) and videos[i].status == "ok"), key=lambda i: -relevance.get(i, 0))
     viewers = await viewer_mentions(session, client, settings.youtube_api_key, best[:COMMENT_CANDIDATES],

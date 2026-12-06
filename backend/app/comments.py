@@ -8,8 +8,10 @@ its job, and "didn't work for me" or "outdated" says it didn't.
 
 For the best candidates we read the top comments (YouTube's own "top" order,
 commentThreads.list, 1 quota unit per video, cached a week) and keep the ones
-that clearly praise or warn, using the same rules as other mentions plus a few
-viewer phrasings ("worked for me", "came out great", "thank you so much").
+where the viewer says it worked for them ("worked for me", "came out great",
+"finally understood", "got the job") or warns ("didn't work", "too fast").
+Enthusiasm alone ("fantastic sharing"), requests ("please make a pumpkin one")
+and people describing their own plans don't count.
 Each viewer counts once, with a small weight (Tier.VIEWER): many viewers saying
 it worked count, a single comment doesn't outweigh a community pick. The
 creator's own replies and very short comments ("first!", "nice") are ignored.
@@ -26,7 +28,6 @@ from sqlalchemy.orm import Session
 from app.cache import cached_fetch
 from app.ranker import MentionIn
 from app.sources.base import Tier
-from app.votes import classify_vote
 from app.youtube_meta import API, decode_text
 
 log = logging.getLogger(__name__)
@@ -39,22 +40,32 @@ TOTAL_TIMEOUT_S = 3.0
 CACHE_TTL_S = 7 * 24 * 3600
 QUOTA_ERRORS = ("quotaExceeded", "dailyLimitExceeded", "rateLimitExceeded")
 
-# Viewer phrasings the general rules in app/votes.py don't cover.
+# A viewer counts only when they say the video worked for them: they tried it,
+# it helped, they finally got it. General enthusiasm ("great", "love this",
+# "fantastic sharing") and requests ("please make a pumpkin one") don't count.
 VIEWER_FOR = re.compile(
-    r"\b(worked (?:for me|perfectly|great|like a charm)|it worked|this worked|works (?:perfectly|great)|"
-    r"came out (?:great|perfect|amazing|so good|delicious|really good)|turned out (?:great|perfect|amazing|so good|delicious)|"
-    r"(?:made|tried|baked|cooked) (?:this|these|it|them)\b.{0,40}\b(?:delicious|perfect|amazing|loved|so good|great)|"
-    r"thank you so much|thanks so much|easy to follow|so easy|step by step|finally (?:understand|got|learned)|"
-    r"best (?:recipe|tutorial|explanation|video|guide|lesson) (?:on|i've|i have|ever)|"
-    r"(?:learned|learnt) more (?:in|from) this|better than my (?:teacher|professor|class))",
+    r"\b(worked (?:for me|perfectly|great|like a charm|so well)|it worked|this worked|works (?:perfectly|great)|"
+    r"came out (?:great|perfect|perfectly|amazing|so good|delicious|really good)|"
+    r"turned out (?:great|perfect|perfectly|amazing|so good|delicious|really good)|"
+    r"(?:i |we )?(?:made|tried|baked|cooked|followed) (?:this|these|it|them|your|the|along)\b"
+    r".{0,60}\b(?:delicious|perfect|amazing|loved|so good|great|worked|turned out|came out|easy)|"
+    r"thank you so much|thanks so much|thank you for (?:this|explaining|the|making|sharing this)|"
+    r"(?:this |really |it )?helped (?:me|a lot|so much)|saved (?:me|my)|life ?saver|"
+    r"easy to follow|so easy to (?:make|follow|understand)|finally (?:understand|understood|got|learned|get it)|"
+    r"(?:it |everything )?(?:clicked|makes sense now)|"
+    r"best (?:recipe|tutorial|explanation|video|guide|lesson|course)|highly recommend|"
+    r"(?:learned|learnt) (?:more|so much)|better than my (?:teacher|professor|class|textbook)|"
+    r"got (?:the job|an offer|a raise|the offer|a higher)|passed (?:my|the) (?:exam|test|interview))",
     re.IGNORECASE,
 )
 VIEWER_AGAINST = re.compile(
     r"\b(didn'?t work|did not work|doesn'?t work|not working|failed|confusing|too fast|hard to follow|"
     r"came out (?:bad|terrible|dry|burnt|flat|wrong)|turned out (?:bad|terrible|dry|burnt|flat)|"
-    r"(?:missing|skipped) (?:a )?steps?|clickbait|waste of time)",
+    r"(?:missing|skipped) (?:a )?steps?|clickbait|waste of time|outdated|doesn'?t explain)",
     re.IGNORECASE,
 )
+REQUEST = re.compile(r"\b(would love (?:to see|if)|please (?:make|do|show)|you should (?:do|make)|can you (?:make|do)|"
+                     r"next video|i wish you)", re.IGNORECASE)
 
 
 def viewer_vote(text: str) -> str:
@@ -63,10 +74,9 @@ def viewer_vote(text: str) -> str:
         return "none"
     if VIEWER_AGAINST.search(text):
         return "against"
-    if VIEWER_FOR.search(text):
+    if VIEWER_FOR.search(text) and not REQUEST.search(text):
         return "for"
-    vote = classify_vote(text, SOURCE)
-    return "none" if vote.self_promo else vote.vote
+    return "none"
 
 
 def to_mentions(video_id: str, items: list[dict], channel_id: str | None = None) -> list[MentionIn]:
