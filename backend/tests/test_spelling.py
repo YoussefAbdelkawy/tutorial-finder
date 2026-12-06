@@ -90,3 +90,7 @@ def test_swapped_letters_in_common_short_words_are_fixed(typed, fixed):
 
 def test_short_word_with_two_possible_swaps_is_kept():
     assert fix_query("hwo to tie a tie") == "hwo to tie a tie"  # "how" or "who"
+
+
+def test_an_extra_letter_before_a_word_is_removed():
+    assert fix_query("how to make rhealthy cookies") == "how to make healthy cookies"

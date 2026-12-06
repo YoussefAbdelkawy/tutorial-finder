@@ -15,7 +15,9 @@ Rules, so we don't "fix" what isn't broken:
     word isn't a word itself.
   - A fix keeps the first letter: people rarely mistype it, and changing it
     turned real words into other words ("bouldering" into "mouldering").
-    The one exception is a first letter left out ("emale" -> "female").
+    The exceptions are a first letter left out ("emale" -> "female") or an
+    extra letter typed before it ("rhealthy" -> "healthy"), which is only
+    tried when nothing else fits, so "emale" is "female", not "male".
   - Adding or removing a final "s" is never a fix: "donut" and "voicings" were
     right, the dictionary just only knew the other form.
   - A word may change by 1 letter (a swap like "pyhton" counts as 1). Words of
@@ -156,4 +158,7 @@ def _best_fix(speller: SymSpell, token: str) -> str:
         if _looks_like_typo(token, suggestion.term, suggestion.distance):
             # the best match is the same word's singular or plural: it was already right
             return token if _plural_pair(token, suggestion.term) else suggestion.term
+    # Last resort: one extra key hit before the word ("rhealthy" -> "healthy").
+    if len(token) > LONG_WORD and token[1:] in speller.words:
+        return token[1:]
     return token
