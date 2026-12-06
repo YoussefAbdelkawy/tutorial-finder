@@ -78,3 +78,15 @@ def test_real_word_near_a_topic_word_becomes_that_word():
 @pytest.mark.parametrize("query", ["aprender ingles rapido", "stand-up comedy jokes"])
 def test_other_languages_and_hyphenated_words_are_left_alone(query):
     assert fix_query(query) == query
+
+
+@pytest.mark.parametrize(
+    ("typed", "fixed"),
+    [("waht is teh best way", "what is the best way"), ("ui design adn ux", "ui design and ux")],
+)
+def test_swapped_letters_in_common_short_words_are_fixed(typed, fixed):
+    assert fix_query(typed) == fixed
+
+
+def test_short_word_with_two_possible_swaps_is_kept():
+    assert fix_query("hwo to tie a tie") == "hwo to tie a tie"  # "how" or "who"

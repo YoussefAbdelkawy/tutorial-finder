@@ -10,6 +10,9 @@ Rules, so we don't "fix" what isn't broken:
     unchanged: the dictionary is English only, and guessing would make it worse.
   - Words of 3 letters or fewer are kept: they are mostly names and
     abbreviations ("elo", "mcs", "ui") and a 1-letter change is a different word.
+    The exception is two swapped letters that make one of the most common
+    short words ("hwo" -> "how", "teh" -> "the"), and only when the typed
+    word isn't a word itself.
   - A fix keeps the first letter: people rarely mistype it, and changing it
     turned real words into other words ("bouldering" into "mouldering").
     The one exception is a first letter left out ("emale" -> "female").
@@ -41,7 +44,8 @@ from app.topics import load_topics
 TECH_WORDS_FILE = Path(__file__).with_name("tech_words.txt")
 MAX_EDIT = 1
 LONG_WORD = 6  # words this long may also get a 2-letter fix
-MAX_KEPT_LENGTH = 3  # shorter words are never changed
+MAX_KEPT_LENGTH = 3  # shorter words are never changed, except swapped common words
+COMMON_SHORT = 150  # how many of the most frequent 2-3 letter words a swap may produce
 
 
 @lru_cache
@@ -58,6 +62,29 @@ def _speller() -> tuple[SymSpell, frozenset[str]]:
     for word in protected:  # known to the speller, so neighbours can be corrected towards them
         speller.create_dictionary_entry(word, 10_000_000)
     return speller, frozenset(protected)
+
+
+@lru_cache
+def _common_short() -> frozenset[str]:
+    path = importlib.resources.files("symspellpy") / "frequency_dictionary_en_82_765.txt"
+    words = []
+    for line in path.read_text(encoding="utf-8").splitlines():
+        word = line.split(" ", 1)[0]
+        if 2 <= len(word) <= MAX_KEPT_LENGTH:
+            words.append(word)
+            if len(words) == COMMON_SHORT:
+                break
+    return frozenset(words)
+
+
+def _fix_short(token: str, words, protected) -> str:
+    """A 2-3 letter non-word whose swapped letters make exactly one very common word."""
+    if len(token) < 2 or not token.isalpha() or token in words or token in protected:
+        return token
+    common = _common_short()
+    swaps = {token[:i] + token[i + 1] + token[i] + token[i + 2:] for i in range(len(token) - 1)}
+    hits = swaps & common
+    return hits.pop() if len(hits) == 1 else token
 
 
 def fix_query(query: str) -> str:
@@ -77,7 +104,8 @@ def fix_query(query: str) -> str:
     # language ("aprender ingles rapido"), so leave it as typed.
     if len(unknown) >= 3 and len(unknown) * 2 > len(tokens) and any(fixes[t] == t for t in unknown):
         return query
-    return " ".join(_fit_topic([fixes.get(t, t) for t in tokens]))
+    fixed = [fixes.get(t) or (_fix_short(t, words, protected) if len(t) <= MAX_KEPT_LENGTH else t) for t in tokens]
+    return " ".join(_fit_topic(fixed))
 
 
 def _one_edit(a: str, b: str) -> bool:
