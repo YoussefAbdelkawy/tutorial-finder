@@ -79,6 +79,18 @@ def viewer_vote(text: str) -> str:
     return "none"
 
 
+QUOTE_LEAD = 60  # characters kept before the words that say it worked
+
+
+def _around_outcome(text: str, vote: str) -> str:
+    """A long comment, starting just before the part that says it worked (or didn't), so the card quote shows it."""
+    match = (VIEWER_FOR if vote == "for" else VIEWER_AGAINST).search(text)
+    if match is None or match.start() <= QUOTE_LEAD:
+        return text
+    start = text.rfind(" ", 0, match.start() - QUOTE_LEAD) + 1
+    return "…" + text[start:]
+
+
 def to_mentions(video_id: str, items: list[dict], channel_id: str | None = None) -> list[MentionIn]:
     """Comments that clearly praise or warn, as mentions from viewers."""
     mentions = []
@@ -93,6 +105,7 @@ def to_mentions(video_id: str, items: list[dict], channel_id: str | None = None)
         vote = viewer_vote(text)
         if vote == "none":
             continue
+        text = _around_outcome(text, vote)
         mentions.append(MentionIn(
             video_id=video_id, source=SOURCE, site=SITE, tier=Tier.VIEWER,
             url=f"https://www.youtube.com/watch?v={video_id}&lc={top.get('id', '')}",
