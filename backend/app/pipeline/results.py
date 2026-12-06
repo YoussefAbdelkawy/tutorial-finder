@@ -34,6 +34,7 @@ from app.sources.base import Source
 from app.transcripts import find_moments
 from app.votes import classify_vote
 from app.youtube_links import is_playlist, watch_url
+from app.topics import load_topics
 from app.youtube_meta import decode_text, fetch_metadata, is_watchable
 
 log = logging.getLogger(__name__)
@@ -97,6 +98,11 @@ def _had_failures(search: Search) -> bool:
         if reason and not reason.startswith(("not configured", "no YouTube key")):
             return True
     return False
+
+
+def _changes_fast(topic_name: str | None) -> bool:
+    topics = load_topics()
+    return (topics.topics.get(topic_name or "") or topics.default).changes_fast
 
 
 def _card(row: SearchResult, video: Video | None) -> dict:
@@ -225,6 +231,7 @@ async def find_videos(
                     channel=v.channel, view_count=v.view_count)
          for i, v in videos.items()},
         levels=ai.levels if ai is not None else None,
+        changes_fast=_changes_fast(search.topic),
     )[:MAX_RESULTS]
     lap("scoring")
 

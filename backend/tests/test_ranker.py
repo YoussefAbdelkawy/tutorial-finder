@@ -242,3 +242,14 @@ def test_a_few_hundred_views_cannot_beat_millions_on_a_slightly_closer_title():
     videos = {"tiny": VideoIn("tiny", view_count=235), "famous": VideoIn("famous", view_count=4_200_000)}
     out = rank({"tiny": 0.9, "famous": 0.8}, mentions, videos, now=NOW)
     assert ids(out) == ["famous", "tiny"]
+
+
+def test_old_popular_recipe_beats_a_new_unwatched_one_but_old_code_videos_still_fade():
+    search = Tier.SEARCH
+    mentions = [m("new", author=None, tier=search, site="youtube search"),
+                m("old", author=None, tier=search, site="youtube search")]
+    videos = {"new": VideoIn("new", view_count=235, published_at=datetime(2026, 6, 1, tzinfo=UTC)),
+              "old": VideoIn("old", view_count=4_200_000, published_at=datetime(2020, 6, 1, tzinfo=UTC))}
+    relevance = {"new": 0.75, "old": 0.75}
+    assert ids(rank(relevance, mentions, videos, now=NOW, changes_fast=False)) == ["old", "new"]
+    assert ids(rank(relevance, mentions, videos, now=NOW, changes_fast=True)) == ["new", "old"]

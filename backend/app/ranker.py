@@ -17,7 +17,11 @@
   235-view upload (x1.1) stays well below a 4M-view one (x1.8). Views say people
   watched it, not that it's good, so even the top is below one recommendation
   (x1.9). Videos without a view count get no boost.
-- age factor: halves every 3 years, but never below 0.5, so classics stay in.
+- age factor: for topics that change fast (software, games, money) it halves
+  every 3 years, never below 0.5. For the rest (cooking, guitar, math...) a
+  good old video is still good, so it only fades slowly (SLOW_HALF_LIFE_YEARS,
+  never below SLOW_AGE_FLOOR); otherwise it cancelled out popularity, since
+  views pile up over the years.
 
 A website that belongs to the video's own channel (turbotax.intuit.com for
 TurboTax, kevinstratvert.com for Kevin Stratvert) is promoting, not
@@ -42,6 +46,8 @@ from app.sources.base import Tier
 
 HALF_LIFE_YEARS = 3.0
 VIDEO_AGE_FLOOR = 0.5  # an old video keeps at least half its score
+SLOW_HALF_LIFE_YEARS = 12.0  # topics where old videos stay good
+SLOW_AGE_FLOOR = 0.8
 MENTION_AGE_FLOOR = 0.3  # an old recommendation still counts a little
 PLAIN_LINK_WEIGHT = 0.3  # a link with no opinion either way
 RELEVANCE_POWER = 2  # relevance matters more than one more recommendation
@@ -101,14 +107,14 @@ class Ranked:
     jump_to_s: int | None = None  # the moment most recommenders linked to, if any
 
 
-def age_factor(when: datetime | None, now: datetime, floor: float) -> float:
-    """1.0 for something new, halving every HALF_LIFE_YEARS, never below floor. Unknown date: 1.0."""
+def age_factor(when: datetime | None, now: datetime, floor: float, half_life: float = HALF_LIFE_YEARS) -> float:
+    """1.0 for something new, halving every half_life years, never below floor. Unknown date: 1.0."""
     if when is None:
         return 1.0
     if when.tzinfo is None:
         when = when.replace(tzinfo=UTC)
     years = max((now - when).days, 0) / 365.25
-    return max(0.5 ** (years / HALF_LIFE_YEARS), floor)
+    return max(0.5 ** (years / half_life), floor)
 
 
 def trust_boost(trust: float) -> float:
@@ -232,6 +238,7 @@ def rank(
     videos: dict[str, VideoIn],
     now: datetime | None = None,
     levels: dict[str, str] | None = None,  # levels decided elsewhere (Claude mode) win over the rules
+    changes_fast: bool = True,  # False for topics where old videos stay good (cooking, music...)
 ) -> list[Ranked]:
     now = now or datetime.now(UTC)
     # A channel's own website linking its videos is promotion: a candidate, not a recommendation.
@@ -290,7 +297,8 @@ def rank(
         published = video.published_at if video else None
         views = video.view_count if video else None
         score = (rel ** RELEVANCE_POWER * trust_boost(trust) * popularity(views, most_views)
-                 * age_factor(published, now, VIDEO_AGE_FLOOR))
+                 * (age_factor(published, now, VIDEO_AGE_FLOOR) if changes_fast
+                    else age_factor(published, now, SLOW_AGE_FLOOR, SLOW_HALF_LIFE_YEARS)))
         results.append(
             Ranked(
                 video_id=vid,

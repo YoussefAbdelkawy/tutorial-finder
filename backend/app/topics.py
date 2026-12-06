@@ -23,6 +23,7 @@ class Topic:
     discourse_forums: tuple[str, ...] = ()
     awesome_lists: tuple[str, ...] = ()
     tech: bool = False  # programming communities (Hacker News, dev.to) only search tech topics
+    changes_fast: bool = False  # old videos go out of date (software, games, taxes); see ranker.age_factor
 
 
 @dataclass(frozen=True)
@@ -54,14 +55,16 @@ class TopicMap:
 def parse_topics(data: dict, tech_words: frozenset[str] = frozenset()) -> TopicMap:
     """Build a TopicMap from the YAML data. A list a topic leaves out comes from default."""
     raw_default = data.get(DEFAULT) or {}
-    default = Topic(DEFAULT, **{k: tuple(raw_default.get(k) or ()) for k in _LISTS}, tech=bool(raw_default.get("tech")))
+    default = Topic(DEFAULT, **{k: tuple(raw_default.get(k) or ()) for k in _LISTS}, tech=bool(raw_default.get("tech")),
+                    changes_fast=bool(raw_default.get("changes_fast")))
 
     topics = {}
     for name, raw in (data.get("topics") or {}).items():
         raw = raw or {}
         lists = {k: tuple(raw[k]) if raw.get(k) is not None else getattr(default, k) for k in _LISTS}
         keywords = tuple(k.lower() for k in raw.get("keywords") or ())
-        topics[name] = Topic(name, keywords=keywords, **lists, tech=bool(raw.get("tech")))
+        topics[name] = Topic(name, keywords=keywords, **lists, tech=bool(raw.get("tech")),
+                             changes_fast=bool(raw.get("changes_fast")))
     return TopicMap(topics=topics, default=default, tech_words=frozenset(tech_words))
 
 
