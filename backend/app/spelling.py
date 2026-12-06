@@ -12,6 +12,7 @@ Rules, so we don't "fix" what isn't broken:
     abbreviations ("elo", "mcs", "ui") and a 1-letter change is a different word.
   - A fix keeps the first letter: people rarely mistype it, and changing it
     turned real words into other words ("bouldering" into "mouldering").
+    The one exception is a first letter left out ("emale" -> "female").
   - A word may change by 1 letter (a swap like "pyhton" counts as 1). Words of
     LONG_WORD letters or more may change by 2, but only in the way typos
     happen: letters left out ("vollybal" -> "volleyball") or the same letters
@@ -76,7 +77,7 @@ def _is_subsequence(short: str, long: str) -> bool:
 
 def _looks_like_typo(typed: str, fix: str, distance: int) -> bool:
     if fix[0] != typed[0]:
-        return False
+        return fix[1:] == typed  # only the first letter was left out
     if distance <= MAX_EDIT:
         return True
     return len(typed) >= LONG_WORD and (_is_subsequence(typed, fix) or set(typed) == set(fix))
