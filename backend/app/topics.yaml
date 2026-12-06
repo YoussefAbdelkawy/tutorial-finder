@@ -164,3 +164,17 @@ topics:
     subreddits: [woodworking, knitting, Watercolor, photography, Cubers]
     discourse_forums: []
     awesome_lists: []
+
+  careers:
+    keywords: [salary, negotiate, negotiation, resume, cv, interview, interviews, career, job, jobs, promotion, linkedin, cover letter, hiring]
+    stackexchange_sites: [workplace]
+    subreddits: [careerguidance, jobs, resumes, cscareerquestions]
+    discourse_forums: []
+    awesome_lists: []
+
+  money:
+    keywords: [budget, budgeting, taxes, tax, invest, investing, index fund, index funds, retirement, credit score, debt, savings, stocks, personal finance, mortgage]
+    stackexchange_sites: [money]
+    subreddits: [personalfinance, Bogleheads, financialindependence]
+    discourse_forums: []
+    awesome_lists: []
