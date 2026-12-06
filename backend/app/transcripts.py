@@ -18,11 +18,14 @@ instead of making each new search wait for the same refusal.
 import asyncio
 import logging
 from collections.abc import Callable
+from datetime import UTC, datetime
 from time import monotonic
 
+from sqlalchemy import select
 from sqlalchemy.orm import Session
 
-from app.cache import cached_fetch
+from app.cache import cache_key, cached_fetch
+from app.models import ApiCache
 from app.sources.text import has_word, query_words
 
 log = logging.getLogger(__name__)
@@ -35,6 +38,7 @@ PER_VIDEO_TIMEOUT_S = 3
 TOTAL_TIMEOUT_S = 3  # the videos are fetched in parallel, so this is the most a search waits
 CACHE_TTL_S = 30 * 24 * 3600
 BLOCKED_PAUSE_S = 3600  # after YouTube blocks us, skip captions for this long
+BLOCKED_MARKER = "captions-blocked"  # saved in api_cache too, so a server restart remembers the pause
 _paused_until = 0.0
 
 
@@ -75,6 +79,18 @@ def best_moment(query: str, segments: Segments) -> int | None:
     return best[1]
 
 
+def _blocked_recently(session: Session) -> bool:
+    key = cache_key(BLOCKED_MARKER, {})
+    return session.scalar(select(ApiCache.key).where(ApiCache.key == key, ApiCache.expires_at > datetime.now(UTC))) is not None
+
+
+async def _remember_blocked(session: Session) -> None:
+    async def blocked() -> dict:
+        return {"blocked": True}
+
+    await cached_fetch(session, BLOCKED_MARKER, {}, blocked, ttl_seconds=BLOCKED_PAUSE_S)
+
+
 async def find_moments(
     session: Session,
     query: str,
@@ -83,6 +99,9 @@ async def find_moments(
 ) -> dict[str, int]:
     global _paused_until
     if monotonic() < _paused_until:
+        return {}
+    if _blocked_recently(session):  # paused before the server restarted
+        _paused_until = monotonic() + BLOCKED_PAUSE_S
         return {}
     fetcher = fetcher or fetch_transcript
     deadline = monotonic() + TOTAL_TIMEOUT_S
@@ -107,6 +126,7 @@ async def find_moments(
         if isinstance(result, CaptionsBlocked):
             log.warning("transcripts: YouTube is blocking caption requests, pausing them for %d s", BLOCKED_PAUSE_S)
             _paused_until = monotonic() + BLOCKED_PAUSE_S
+            await _remember_blocked(session)
             continue
         if isinstance(result, BaseException):  # network, timeout, YouTube changes: never break a search
             log.warning("transcript %s skipped: %s", video_id, type(result).__name__)

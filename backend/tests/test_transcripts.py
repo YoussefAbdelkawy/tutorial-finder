@@ -2,11 +2,12 @@ import asyncio
 import time
 
 import pytest
-from sqlalchemy import create_engine
+from sqlalchemy import create_engine, delete
 from sqlalchemy.orm import Session
 
 from app import transcripts
 from app.db import Base
+from app.models import ApiCache
 from app.transcripts import best_moment, find_moments
 
 
@@ -98,6 +99,11 @@ def test_blocked_network_pauses_captions(session, monkeypatch):
     assert asyncio.run(find_moments(session, "git revert pushed commit", ["bbbbbbbbbbb"], blocked)) == {}
     assert calls == ["aaaaaaaaaaa"]  # the second search didn't ask YouTube again
 
+    monkeypatch.setattr(transcripts, "_paused_until", 0.0)  # a server restart forgets the pause in memory...
+    assert asyncio.run(find_moments(session, "git revert pushed commit", ["ccccccccccc"], blocked)) == {}
+    assert calls == ["aaaaaaaaaaa"]  # ...but the database still remembers it
+
     monkeypatch.setattr(transcripts, "_paused_until", 0.0)  # the hour is over
+    session.execute(delete(ApiCache).where(ApiCache.source == transcripts.BLOCKED_MARKER))
     assert asyncio.run(find_moments(session, "git revert pushed commit", ["aaaaaaaaaaa"], lambda v: TALK)) == {
         "aaaaaaaaaaa": 300}  # the blocked answer wasn't cached as "no captions"
