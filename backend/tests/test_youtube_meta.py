@@ -141,3 +141,18 @@ def test_is_watchable_respects_removed_and_region_blocks():
     assert is_watchable(ok) and is_watchable(ok, "eg") and not is_watchable(ok, "de")
     assert is_watchable(only_us, "US") and not is_watchable(only_us, "EG")
     assert not is_watchable(Video(video_id=DELETED, status="removed"))
+
+
+def test_escaped_titles_are_decoded(session):
+    item = {**VIDEO_ITEM, "id": "esc00000000",
+            "snippet": {**VIDEO_ITEM["snippet"], "title": "Kotlin &amp; XML Full Tutorial", "channelTitle": "Tom &#39;s"}}
+
+    def handler(request):
+        return httpx.Response(200, json={"items": [item]})
+
+    async def go():
+        async with httpx.AsyncClient(transport=httpx.MockTransport(handler)) as client:
+            return await fetch_metadata(session, client, "test-key", ["esc00000000"])
+
+    v = asyncio.run(go())["esc00000000"]
+    assert (v.title, v.channel) == ("Kotlin & XML Full Tutorial", "Tom 's")
