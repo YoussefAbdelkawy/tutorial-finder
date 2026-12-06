@@ -109,3 +109,17 @@ def test_personal_money_searches_lower_business_videos():
     out = apply_quality("how to file taxes for the first time", {"llc": 0.9, "me": 0.8}, meta)
     assert out == {"llc": pytest.approx(0.9 * AUDIENCE_PENALTY), "me": 0.8}
     assert apply_quality("small business taxes", {"llc": 0.9}, meta) == {"llc": 0.9}  # asked for it
+
+
+def test_how_to_searches_lower_titles_that_teach_nothing():
+    from app.quality import NO_TEACHING_PENALTY
+
+    meta = {"ad": ("Kester 44 Flux-Cored Solder Wire", "BT Shop"), "howto": ("SparkFun How to Solder", "SparkFun")}
+    out = apply_quality("how to solder electronics", {"ad": 0.9, "howto": 0.8}, meta)
+    assert out == {"ad": pytest.approx(0.9 * NO_TEACHING_PENALTY), "howto": 0.8}
+    assert apply_quality("solder wire", {"ad": 0.9}, meta) == {"ad": 0.9}  # not a how-to search
+
+
+def test_plain_recipe_titles_are_not_product_listings():
+    meta = {"a": ("Softest Homemade White Bread", "The Daily Bake"), "b": ("100% Atta Bread", "Bake With Shivesh")}
+    assert apply_quality("how to bake bread at home", {"a": 0.8, "b": 0.8}, meta) == {"a": 0.8, "b": 0.8}
