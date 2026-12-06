@@ -90,3 +90,12 @@ def test_university_channels_count_as_lectures_for_overview_searches():
 def test_trusted_health_channels_are_not_treated_as_lectures():
     meta = {"a": ("Diabetes explained", "Harvard Health Publishing")}
     assert apply_quality("diabetes explained", {"a": 0.7}, meta) == {"a": pytest.approx(0.7 * AUTHORITY_BOOST)}
+
+
+def test_game_videos_only_rank_for_game_searches():
+    from app.quality import GAME_PENALTY
+
+    meta = {"gta": ("Gta 6 - How to meditate", "GuidingLight"), "monk": ("How to Meditate: A Monk's Guide", "Nick")}
+    out = apply_quality("how to meditate", {"gta": 0.9, "monk": 0.8}, meta)
+    assert out == {"gta": pytest.approx(0.9 * GAME_PENALTY), "monk": 0.8}
+    assert apply_quality("minecraft redstone basics", {"a": 0.8}, {"a": ("Minecraft redstone guide", "X")}) == {"a": 0.8}
