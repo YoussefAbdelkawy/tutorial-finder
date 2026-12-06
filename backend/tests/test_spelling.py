@@ -13,6 +13,9 @@ from app.spelling import fix_query
         ("sourdouhg bread", "sourdough bread"),
         ("learn kubernets", "learn kubernetes"),
         ("pytorch tensers", "pytorch tensors"),
+        ("how to imporve my vollybal serve", "how to improve my volleyball serve"),  # 2 letters left out
+        ("begginer piano", "beginner piano"),  # same letters, one doubled in the wrong place
+        ("photoshp tutoriel", "photoshop tutorial"),
     ],
 )
 def test_fixes_typos(typed, fixed):
@@ -31,6 +34,11 @@ def test_fixes_typos(typed, fixed):
         "top ten isekai anime with female mc's",  # was "sakai": 2-letter changes are too far
         "golf swing basics",
         "how to raise chess elo",  # was "leo": short words are names and abbreviations
+        "beatbox for beginners",  # not "gearbox": a 2-letter fix must only add or reorder letters
+        "duolingo tips",  # not "domingo"
+        "mangaka drawing",  # not "manga": letters are never dropped
+        "bouldering technique",  # not "mouldering": the first letter is kept
+        "git rebase vs merge",  # not "rebate": listed in tech_words.txt
     ],
 )
 def test_correct_query_is_unchanged(query):

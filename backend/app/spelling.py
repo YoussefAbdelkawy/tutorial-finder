@@ -10,9 +10,14 @@ Rules, so we don't "fix" what isn't broken:
     unchanged: the dictionary is English only, and guessing would make it worse.
   - Words of 3 letters or fewer are kept: they are mostly names and
     abbreviations ("elo", "mcs", "ui") and a 1-letter change is a different word.
-  - A word may change by 1 letter at most (a swap like "pyhton" counts as 1).
-    Allowing 2 turned real words the dictionary doesn't know into other words
-    ("isekai" became "sakai"). If no close word exists, the word is kept.
+  - A fix keeps the first letter: people rarely mistype it, and changing it
+    turned real words into other words ("bouldering" into "mouldering").
+  - A word may change by 1 letter (a swap like "pyhton" counts as 1). Words of
+    LONG_WORD letters or more may change by 2, but only in the way typos
+    happen: letters left out ("vollybal" -> "volleyball") or the same letters
+    doubled or moved ("begginer" -> "beginner"). That keeps real words the
+    dictionary doesn't know ("beatbox", "duolingo", "mangaka") as typed.
+    If no close word passes, the word is kept.
 The dictionary loads once, the first time it's needed (about 2 seconds).
 """
 
@@ -27,6 +32,7 @@ from app.topics import load_topics
 
 TECH_WORDS_FILE = Path(__file__).with_name("tech_words.txt")
 MAX_EDIT = 1
+LONG_WORD = 6  # words this long may also get a 2-letter fix
 MAX_KEPT_LENGTH = 3  # shorter words are never changed
 
 
@@ -59,6 +65,27 @@ def fix_query(query: str) -> str:
         if len(token) <= MAX_KEPT_LENGTH or not token.isalpha() or token in protected or token in words:
             out.append(token)
             continue
-        suggestions = speller.lookup(token, Verbosity.TOP, max_edit_distance=MAX_EDIT)
-        out.append(suggestions[0].term if suggestions else token)
+        out.append(_best_fix(speller, token))
     return " ".join(out)
+
+
+def _is_subsequence(short: str, long: str) -> bool:
+    letters = iter(long)
+    return all(ch in letters for ch in short)
+
+
+def _looks_like_typo(typed: str, fix: str, distance: int) -> bool:
+    if fix[0] != typed[0]:
+        return False
+    if distance <= MAX_EDIT:
+        return True
+    return len(typed) >= LONG_WORD and (_is_subsequence(typed, fix) or set(typed) == set(fix))
+
+
+def _best_fix(speller: SymSpell, token: str) -> str:
+    """The most common dictionary word that passes the typo rules, else the word as typed."""
+    max_edit = 2 if len(token) >= LONG_WORD else MAX_EDIT
+    for suggestion in speller.lookup(token, Verbosity.ALL, max_edit_distance=max_edit):
+        if _looks_like_typo(token, suggestion.term, suggestion.distance):
+            return suggestion.term
+    return token
