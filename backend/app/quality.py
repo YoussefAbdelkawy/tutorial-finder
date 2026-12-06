@@ -18,6 +18,11 @@ AUDIENCE_PENALTY: the advice is different and can be wrong for a person.
 A video about a video game ("Gta 6 - How to meditate") is lowered by
 GAME_PENALTY when the search isn't about games.
 
+A "how to" search lowers product listings by NO_TEACHING_PENALTY: titles with
+no sign of teaching (no how, tutorial, guide, tips, step...) that name a
+product ("Kester 44 Flux-Cored Solder Wire"). Recipe and plain titles like
+"Softest Homemade White Bread" are left alone.
+
 On every search, a title that sells something (review, unboxing, discount
 code, "% off") is lowered by PROMO_PENALTY, unless the search asked for it
 ("best camera review").
@@ -33,6 +38,17 @@ HYPE_PENALTY = 0.7
 PROMO_PENALTY = 0.75
 GAME_PENALTY = 0.5
 AUDIENCE_PENALTY = 0.6
+NO_TEACHING_PENALTY = 0.8
+PRODUCT_TITLE = re.compile(
+    r"\b(wire|kit|kits|set|pack|bundle|refill|station|machine|gadget|accessor(y|ies)|charger|cable|case|"
+    r"model|edition|unboxing|\d+ ?(mm|cm|g|kg|oz|lb|w|ml|l|pcs|pc|inch|in))\b"
+)
+HOW_TO_QUERY = re.compile(r"\b(how (to|do i|do you|can i)|ways to|steps to)\b")
+TEACHING_TITLE = re.compile(
+    r"\b(how|tutorials?|guide|learn(ing)?|lessons?|tips|tricks|basics|beginners?|steps?|ways?|easy|explained|"
+    r"introduction|intro|course|technique|drills?|diy|made simple|masterclass|class|workshop|for dummies|"
+    r"walkthrough|demo|fix|fixing|make|making|build|building)\b"
+)
 BUSINESS_TITLE = re.compile(r"\b(business(es)?|llc|s[ -]?corp|c[ -]?corp|corporation|self[- ]employed|freelancers?|startup)\b")
 LEVEL_PENALTY = 0.55  # curated lists trust these courses a lot, so a light touch wasn't enough
 
@@ -119,6 +135,7 @@ def apply_quality(
     query_lower = query.lower()
     overview = bool(OVERVIEW_QUERY.search(query_lower))
     about_games = bool(_words(query) & GAME_QUERY_WORDS)
+    how_to = bool(HOW_TO_QUERY.search(query_lower))
     personal_money = bool(_words(query) & MONEY_WORDS) and not BUSINESS_TITLE.search(query_lower)
     out = {}
     for vid, score in relevance.items():
@@ -131,6 +148,8 @@ def apply_quality(
         lecture = LECTURE_TITLE.search(title) or LECTURE_CHANNEL.search((channel or "").lower())
         if overview and not is_authority(channel) and (lecture or detect_level(title) == "advanced"):
             score *= LEVEL_PENALTY
+        if how_to and PRODUCT_TITLE.search(title) and not TEACHING_TITLE.search(title):
+            score *= NO_TEACHING_PENALTY
         if personal_money and BUSINESS_TITLE.search(title):
             score *= AUDIENCE_PENALTY
         if not about_games and GAME_TITLE.search(title):
