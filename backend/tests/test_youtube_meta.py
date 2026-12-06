@@ -156,3 +156,11 @@ def test_escaped_titles_are_decoded(session):
 
     v = asyncio.run(go())["esc00000000"]
     assert (v.title, v.channel) == ("Kotlin & XML Full Tutorial", "Tom 's")
+
+
+def test_titles_escaped_twice_are_fully_decoded():
+    from app.youtube_meta import decode_text
+
+    assert decode_text("Salary Negotiation: More Money &amp;amp; A Better Offer") == "Salary Negotiation: More Money & A Better Offer"
+    assert decode_text("Tom &amp; Jerry") == "Tom & Jerry"
+    assert decode_text(None) is None

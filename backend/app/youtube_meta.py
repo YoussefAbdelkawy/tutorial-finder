@@ -103,9 +103,17 @@ async def _list(client: httpx.AsyncClient, api_key: str, kind: str, ids: list[st
     return response.json().get("items", [])
 
 
-def _text(value: str | None) -> str | None:
-    """Some titles arrive HTML-escaped ("Kotlin &amp; XML"); the page shows text as-is, so decode them."""
-    return html.unescape(value) if value else value
+def decode_text(value: str | None) -> str | None:
+    """Some titles arrive HTML-escaped ("Kotlin &amp; XML"), some twice ("&amp;amp;");
+    the page shows text as-is, so decode until nothing changes."""
+    for _ in range(3):
+        if not value or "&" not in value:
+            break
+        decoded = html.unescape(value)
+        if decoded == value:
+            break
+        value = decoded
+    return value
 
 
 def _fill(row: Video, item: dict | None, kind: str) -> None:
@@ -116,9 +124,9 @@ def _fill(row: Video, item: dict | None, kind: str) -> None:
     snippet = item.get("snippet") or {}
     details = item.get("contentDetails") or {}
     row.status = "ok"
-    row.title = _text(snippet.get("title"))
+    row.title = decode_text(snippet.get("title"))
     row.channel_id = snippet.get("channelId")
-    row.channel = _text(snippet.get("channelTitle"))
+    row.channel = decode_text(snippet.get("channelTitle"))
     row.published_at = _parse_time(snippet.get("publishedAt"))
     row.thumbnail_url = _thumbnail(snippet)
     if kind == "videos":
