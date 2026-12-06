@@ -12,10 +12,11 @@
   no opinion adds a little (they still chose to share it).
   boost = 1 + ln(1 + trust) when trust is positive, 1 / (1 + ln(1 + |trust|))
   when people warn against it, so criticism pulls a video down.
-- popularity: 1 + POPULARITY_WEIGHT x (log of the video's views / log of the
-  most-viewed result's views), so the most-watched match gets up to x1.4.
-  Views say people watched it, not that it's good, so this is weaker than one
-  recommendation (x1.9). Videos without a view count get no boost.
+- popularity: 1 + POPULARITY_WEIGHT x share², where share is the log of the
+  video's views over the log of the most-viewed result's views. Squared so a
+  235-view upload (x1.1) stays well below a 4M-view one (x1.8). Views say people
+  watched it, not that it's good, so even the top is below one recommendation
+  (x1.9). Videos without a view count get no boost.
 - age factor: halves every 3 years, but never below 0.5, so classics stay in.
 
 A website that belongs to the video's own channel (turbotax.intuit.com for
@@ -44,7 +45,7 @@ VIDEO_AGE_FLOOR = 0.5  # an old video keeps at least half its score
 MENTION_AGE_FLOOR = 0.3  # an old recommendation still counts a little
 PLAIN_LINK_WEIGHT = 0.3  # a link with no opinion either way
 RELEVANCE_POWER = 2  # relevance matters more than one more recommendation
-POPULARITY_WEIGHT = 0.4  # the most-viewed result gets x1.4
+POPULARITY_WEIGHT = 0.8  # the most-viewed result gets x1.8
 POPULAR_VIEWS = 100_000  # "popular on YouTube" in the card's reason line
 MIN_RELEVANCE = 0.35  # below this the video is about something else
 RELATIVE_RELEVANCE = 0.5  # and below this share of the best match, it's a weak match next to real ones
@@ -120,7 +121,8 @@ def popularity(views: int | None, most_views: int) -> float:
     """1 to 1 + POPULARITY_WEIGHT, on a log scale against the most-viewed result."""
     if not views or most_views <= 1:
         return 1.0
-    return 1 + POPULARITY_WEIGHT * math.log10(1 + views) / math.log10(1 + most_views)
+    share = math.log10(1 + views) / math.log10(1 + most_views)
+    return 1 + POPULARITY_WEIGHT * share**2
 
 
 def _is_page(m: MentionIn) -> bool:

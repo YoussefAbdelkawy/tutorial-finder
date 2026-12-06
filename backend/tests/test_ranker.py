@@ -233,3 +233,12 @@ def test_one_recommendation_beats_views_alone():
     videos = {"watched": VideoIn("watched", view_count=5_000_000), "recommended": VideoIn("recommended", view_count=2_000)}
     out = rank({"watched": 0.8, "recommended": 0.8}, mentions, videos, now=NOW)
     assert ids(out) == ["recommended", "watched"]
+
+
+def test_a_few_hundred_views_cannot_beat_millions_on_a_slightly_closer_title():
+    search = Tier.SEARCH
+    mentions = [m("tiny", author=None, tier=search, site="youtube search"),
+                m("famous", author=None, tier=search, site="youtube search")]
+    videos = {"tiny": VideoIn("tiny", view_count=235), "famous": VideoIn("famous", view_count=4_200_000)}
+    out = rank({"tiny": 0.9, "famous": 0.8}, mentions, videos, now=NOW)
+    assert ids(out) == ["famous", "tiny"]
