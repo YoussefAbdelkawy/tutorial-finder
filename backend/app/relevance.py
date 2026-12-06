@@ -30,6 +30,7 @@ KEYWORD_WEIGHT = 0.25  # share of the score from exact word matches when the mod
 # what people said. Without it, a page about sourdough that also links a video-editor ad
 # makes the ad look like a sourdough video.
 TITLE_WEIGHT = 0.5
+MAX_SCORED = 150  # candidates that go through the model; the rest get a keyword-only score
 
 
 class Embedder(Protocol):
@@ -94,17 +95,36 @@ def score_videos(
 ) -> list[float]:
     """Relevance per video: half its title, half its title plus what people said.
 
-    A video without a known title (no YouTube key) is scored on its text alone.
+    A video without a known title (no YouTube key) is scored on its text alone. Curated lists can
+    bring hundreds of candidates; only the MAX_SCORED with the most query words go through the
+    model (in one call), the rest are scored on keywords alone, which is far below any real match.
     """
     if embedder is True:
         embedder = get_embedder()
-    with_title = [i for i, t in enumerate(titles) if t]
-    text_scores = score_relevance(query, texts, embedder)
-    title_scores = dict(zip(with_title, score_relevance(query, [titles[i] for i in with_title], embedder)))
-    return [
-        TITLE_WEIGHT * title_scores[i] + (1 - TITLE_WEIGHT) * score if i in title_scores else score
-        for i, score in enumerate(text_scores)
-    ]
+    keyword = [keyword_relevance(query, t) for t in texts]
+    if embedder is None:
+        return [_blend(titles[i] and keyword_relevance(query, titles[i]), keyword[i], titles[i]) for i in range(len(texts))]
+    order = sorted(range(len(texts)), key=lambda i: -keyword[i])
+    chosen, rest = order[:MAX_SCORED], order[MAX_SCORED:]
+    batch = [query] + [texts[i] for i in chosen] + [titles[i] for i in chosen if titles[i]]
+    vectors = embedder.encode(batch)
+    q, text_vectors, title_vectors = vectors[0], vectors[1:1 + len(chosen)], iter(vectors[1 + len(chosen):])
+    scores = [0.0] * len(texts)
+    for i, v in zip(chosen, text_vectors):
+        text_score = _mix(q, v, keyword[i])
+        title_score = _mix(q, next(title_vectors), keyword_relevance(query, titles[i])) if titles[i] else None
+        scores[i] = _blend(title_score, text_score, titles[i])
+    for i in rest:
+        scores[i] = (1 - TITLE_WEIGHT) * KEYWORD_WEIGHT * keyword[i]
+    return scores
+
+
+def _mix(q: Sequence[float], v: Sequence[float], keyword: float) -> float:
+    return max(0.0, min(1.0, (1 - KEYWORD_WEIGHT) * _cosine(q, v) + KEYWORD_WEIGHT * keyword))
+
+
+def _blend(title_score: float | None, text_score: float, title: str | None) -> float:
+    return TITLE_WEIGHT * title_score + (1 - TITLE_WEIGHT) * text_score if title else text_score
 
 
 def keyword_relevance(query: str, text: str) -> float:

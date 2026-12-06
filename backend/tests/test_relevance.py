@@ -131,3 +131,34 @@ def test_video_without_a_title_is_scored_on_its_text():
 
     text = video_text(None, None, ["great sourdough bread video"])
     assert score_videos("sourdough bread", [None], [text], None) == score_relevance("sourdough bread", [text], None)
+
+
+def test_score_videos_matches_scoring_titles_and_texts_separately_in_one_model_call():
+    from app.relevance import TITLE_WEIGHT, score_videos
+
+    model = BagOfWords()
+    titles = ["Blender donut tutorial", None]
+    texts = [video_text(titles[0], None, ["a python recipe"]), "blender modeling for beginner"]
+    scores = score_videos("blender donut", titles, texts, model)
+    assert model.calls == 1
+    title_score = score_relevance("blender donut", [titles[0]], BagOfWords())[0]
+    text_scores = score_relevance("blender donut", texts, BagOfWords())
+    assert scores[0] == pytest.approx(TITLE_WEIGHT * title_score + (1 - TITLE_WEIGHT) * text_scores[0])
+    assert scores[1] == pytest.approx(text_scores[1])
+
+
+def test_only_the_best_keyword_matches_go_through_the_model(monkeypatch):
+    from app import relevance
+
+    monkeypatch.setattr(relevance, "MAX_SCORED", 2)
+    seen = []
+
+    class Recorder(BagOfWords):
+        def encode(self, texts):
+            seen.extend(texts)
+            return super().encode(texts)
+
+    texts = ["blender donut tutorial", "blender modeling", "cooking show", "python recipe"]
+    scores = relevance.score_videos("blender donut", [None] * 4, texts, Recorder())
+    assert set(seen) == {"blender donut", "blender donut tutorial", "blender modeling"}
+    assert scores[2] == scores[3] == 0.0 and scores[0] > scores[1]
