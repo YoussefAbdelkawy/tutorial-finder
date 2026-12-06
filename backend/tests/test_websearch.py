@@ -273,3 +273,26 @@ def test_a_slow_page_is_skipped_and_the_rest_are_kept(monkeypatch):
 def test_social_pages_are_candidates_not_recommendations():
     assert tier_for("https://www.pinterest.com/pin/123") == Tier.SEARCH
     assert tier_for("https://facebook.com/somebrand/videos") == Tier.SEARCH
+
+
+def test_video_search_adds_trusted_channels_for_health_searches():
+    from app.sources.videosearch import VideoSearchSource
+
+    queries = []
+
+    def handler(request):
+        q = json.loads(request.content)["query"]
+        queries.append(q)
+        vid = "mmmmmmmmmmm" if "Mayo" in q else "ppppppppppp"
+        return httpx.Response(200, json={"results": [{"url": f"https://youtu.be/{vid}", "title": "t", "content": ""}]})
+
+    async def go(query):
+        async with httpx.AsyncClient(transport=httpx.MockTransport(handler)) as client:
+            return await VideoSearchSource(client, TAVILY).search(query, TOPIC)
+
+    found = asyncio.run(go("how to lower blood pressure"))
+    assert sorted(queries) == ["how to lower blood pressure", "how to lower blood pressure Mayo Clinic OR NHS OR Cleveland Clinic OR Red Cross"]
+    assert {m.video_id for m in found} == {"mmmmmmmmmmm", "ppppppppppp"}
+    queries.clear()
+    asyncio.run(go("golf putting tips"))
+    assert queries == ["golf putting tips"]  # one call for everything else

@@ -6,10 +6,17 @@ videos filled the list. This source adds the videos that match the question
 itself, as candidates: they count for relevance but add no trust (Tier.SEARCH),
 so a video people recommend still ranks above an equally relevant one nobody
 mentioned. One search call per query, cached for 24 hours like every API call.
+
+Health and money searches make a second call with trusted channel names added
+("... Mayo Clinic OR NHS"), so those channels are candidates that
+app/quality.py can then prefer.
 """
+
+import asyncio
 
 import logging
 
+from app.quality import authority_hint
 from app.sources.base import RawMention, Tier
 from app.sources.websearch import WebSearchSource
 from app.topics import Topic
@@ -29,8 +36,15 @@ class VideoSearchSource(WebSearchSource):
         query = query.strip()
         if not query or self.provider is None:
             return []
+        phrasings = [query] + ([f"{query} {hint}"] if (hint := authority_hint(query)) else [])
+        batches = await asyncio.gather(
+            *(self._search_web(q, youtube_only=True, max_results=MAX_VIDEOS) for q in phrasings), return_exceptions=True
+        )
+        if isinstance(batches[0], BaseException):
+            raise batches[0]  # the main search failed: let the orchestrator report why
+        found = [r for batch in batches if not isinstance(batch, BaseException) for r in batch]
         mentions, seen = [], set()
-        for r in await self._search_web(query, youtube_only=True, max_results=MAX_VIDEOS):
+        for r in found:
             links = extract_youtube_links(r["url"])
             if not links or links[0][0] in seen:
                 continue
