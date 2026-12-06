@@ -67,3 +67,12 @@ def test_career_and_money_searches_have_their_own_topics(query, topic):
     from app.topics import load_topics
 
     assert load_topics().detect(query).name == topic
+
+
+def test_software_and_money_change_fast_cooking_does_not():
+    from app.topics import load_topics
+
+    topics = load_topics().topics
+    assert topics["programming"].changes_fast and topics["money"].changes_fast and topics["gaming"].changes_fast
+    assert not topics["cooking"].changes_fast and not topics["music"].changes_fast
+    assert not load_topics().default.changes_fast
