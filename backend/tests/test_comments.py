@@ -101,3 +101,24 @@ def test_fetch_reads_top_comments_and_survives_disabled_comments():
 
 def test_no_key_means_no_calls():
     assert asyncio.run(viewer_mentions(None, httpx.AsyncClient(), "", ["aaaaaaaaaaa"])) == []
+
+
+@pytest.mark.parametrize("text", [
+    "I would love to see a gluten free, dairy free pumpkin cookie or muffin please",
+    "I still think you should do your pumpkin hummus recipe, it's SO good!!",
+    "like 17 fantastic sharing outstanding tasty",
+    "My negotiation will be like this: my expected salary is a to b",
+    "These cookies look delicious, can't wait to try them",
+])
+def test_enthusiasm_requests_and_plans_are_not_recommendations(text):
+    assert viewer_vote(text) == "none"
+
+
+@pytest.mark.parametrize("text", [
+    "I made this recipe twice this week, and it turned out great!!",
+    "I used your advice on asking questions and got the job offer",
+    "Tried the almond butter version and loved the cookies",
+    "This helped me so much with my calculus exam",
+])
+def test_people_who_say_it_worked_are_recommendations(text):
+    assert viewer_vote(text) == "for"
