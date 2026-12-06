@@ -28,6 +28,7 @@ import httpx
 from app.cache import cached_fetch
 from app.config import get_settings
 from app.db import SessionLocal
+from app.main import preload
 from app.pipeline.results import find_videos
 from app.relevance import score_relevance
 from app.youtube_meta import API
@@ -186,6 +187,10 @@ def main() -> None:
     parser.add_argument("--topic", action="append", help="only these topics (repeatable)")
     args = parser.parse_args()
     queries = {t: q for t, q in QUERIES.items() if not args.topic or t in args.topic}
+    # The server loads the model at start-up, so load it here too: timings then match what a user waits.
+    start = time.perf_counter()
+    preload()
+    print(f"preload: {time.perf_counter() - start:.1f}s (the server does this once at start-up)")
     rows = asyncio.run(run(queries, args.fresh))
     print("\n" + "\n".join(summary(rows)))
     write_html(rows, Path(args.out))
