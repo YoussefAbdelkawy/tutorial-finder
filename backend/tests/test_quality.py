@@ -1,0 +1,49 @@
+import pytest
+
+from app.quality import AUTHORITY_BOOST, HYPE_PENALTY, PROMO_PENALTY, apply_quality, is_authority, is_sensitive
+
+
+@pytest.mark.parametrize("query, sensitive", [
+    ("how to lower blood pressure naturally", True),
+    ("how to file taxes for the first time", True),
+    ("first aid for burns", True),
+    ("what is an index fund", True),
+    ("how to make sourdough bread", False),
+    ("learn rust ownership", False),
+])
+def test_is_sensitive(query, sensitive):
+    assert is_sensitive(query) is sensitive
+
+
+@pytest.mark.parametrize("channel, authority", [
+    ("Mayo Clinic", True), ("NHS", True), ("IRSvideos", True), ("American Red Cross", True),
+    ("Doctor Mike", False), ("Dr. Eric Berg DC", False), ("Doctor Who", False), ("Thirsty Tutorials", False), (None, False),
+])
+def test_is_authority(channel, authority):
+    assert is_authority(channel) is authority
+
+
+def test_health_search_prefers_authorities_and_lowers_hype():
+    relevance = {"mayo": 0.7, "hype": 0.8, "plain": 0.75}
+    meta = {"mayo": ("High blood pressure: what you can do", "Mayo Clinic"),
+            "hype": ("3 Tricks to INSTANTLY Lower Blood Pressure", "Dr. Somebody"),
+            "plain": ("Lowering blood pressure with diet", "Dr. Somebody")}
+    out = apply_quality("how to lower blood pressure naturally", relevance, meta)
+    assert out == {"mayo": pytest.approx(0.7 * AUTHORITY_BOOST), "hype": pytest.approx(0.8 * HYPE_PENALTY),
+                   "plain": 0.75}
+
+
+def test_hype_words_only_matter_for_health_and_money():
+    meta = {"a": ("10 Python tricks", "Tech With Tim")}
+    assert apply_quality("python tips", {"a": 0.8}, meta) == {"a": 0.8}
+
+
+def test_promo_titles_are_lowered_unless_asked_for():
+    meta = {"a": ("Coursera Review & Best Courses", "Someone"), "b": ("Unity tutorial for beginners", "Brackeys")}
+    out = apply_quality("unity game development", {"a": 0.8, "b": 0.8}, meta)
+    assert out == {"a": pytest.approx(0.8 * PROMO_PENALTY), "b": 0.8}
+    assert apply_quality("sony a7 review", {"a": 0.8}, {"a": ("Sony A7 IV Review", "X")}) == {"a": 0.8}
+
+
+def test_boost_never_goes_above_one():
+    assert apply_quality("cpr steps", {"a": 0.95}, {"a": ("How to do CPR", "British Red Cross")}) == {"a": 1.0}
