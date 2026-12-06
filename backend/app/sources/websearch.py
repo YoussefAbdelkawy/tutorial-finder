@@ -75,9 +75,16 @@ def _matches(host: str, domains: tuple[str, ...]) -> bool:
     return any(host == d or host.endswith("." + d) for d in domains)
 
 
+# Social pages are mostly a brand sharing its own videos or a bookmark: the link
+# makes the video a candidate, but doesn't count as a recommendation.
+SOCIAL_HOSTS = ("facebook.com", "pinterest.com", "instagram.com", "tiktok.com", "x.com", "twitter.com", "linkedin.com")
+
+
 def tier_for(url: str) -> Tier:
-    """University pages count as curated, community sites as voted, everything else as an article."""
+    """University pages count as curated, community sites as voted, social pages as search, the rest as articles."""
     host = _host(url)
+    if _matches(host, SOCIAL_HOSTS):
+        return Tier.SEARCH
     if host.endswith(".edu") or ".edu." in host or ".ac." in host:
         return Tier.CURATED
     if _matches(host, VOTED_HOSTS) or host.startswith("forum.") or host.startswith("discuss."):
