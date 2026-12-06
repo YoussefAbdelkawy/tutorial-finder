@@ -23,6 +23,10 @@ no sign of teaching (no how, tutorial, guide, tips, step...) that name a
 product ("Kester 44 Flux-Cored Solder Wire"). Recipe and plain titles like
 "Softest Homemade White Bread" are left alone.
 
+A title its creator marked as outdated ("Blender Donut Tutorial (Old)",
+"deprecated", "no longer works") is lowered by OUTDATED_PENALTY, unless the
+search asks for old versions.
+
 On every search, a title that sells something (review, unboxing, discount
 code, "% off") is lowered by PROMO_PENALTY, unless the search asked for it
 ("best camera review").
@@ -37,6 +41,8 @@ AUTHORITY_BOOST = 1.25
 HYPE_PENALTY = 0.7
 PROMO_PENALTY = 0.75
 GAME_PENALTY = 0.5
+OUTDATED_PENALTY = 0.5
+OUTDATED_TITLE = re.compile(r"(\(old\)|\[old\]|\b(outdated|deprecated|obsolete|no longer works|old version|legacy version)\b)")
 AUDIENCE_PENALTY = 0.6
 NO_TEACHING_PENALTY = 0.8
 PRODUCT_TITLE = re.compile(
@@ -165,6 +171,8 @@ def apply_quality(
             score *= AUDIENCE_PENALTY
         if not about_games and GAME_TITLE.search(title):
             score *= GAME_PENALTY
+        if OUTDATED_TITLE.search(title) and not re.search(r"\b(old|older|legacy|classic)\b", query_lower):
+            score *= OUTDATED_PENALTY
         promo = PROMO_PATTERN.search(title)
         if promo and promo.group(0) not in query_lower:
             score *= PROMO_PENALTY
