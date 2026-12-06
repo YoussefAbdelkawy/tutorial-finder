@@ -23,6 +23,12 @@ no sign of teaching (no how, tutorial, guide, tips, step...) that name a
 product ("Kester 44 Flux-Cored Solder Wire"). Recipe and plain titles like
 "Softest Homemade White Bread" are left alone.
 
+A title naming an old version of something another result names a newer
+version of ("Minecraft 1.12" next to "Minecraft 1.21", "Blender 2.79" next to
+"Blender 4.2") is lowered by OLD_VERSION_PENALTY, unless the search names a
+version. Old means a lower major version, MINOR_GAP or more minor versions
+behind (Python 3.8 next to 3.12 is still fine), or a year YEAR_GAP or more back.
+
 A title its creator marked as outdated ("Blender Donut Tutorial (Old)",
 "deprecated", "no longer works") is lowered by OUTDATED_PENALTY, unless the
 search asks for old versions.
@@ -44,6 +50,10 @@ GAME_PENALTY = 0.5
 OUTDATED_PENALTY = 0.5
 OUTDATED_TITLE = re.compile(r"(\(old\)|\[old\]|\b(outdated|deprecated|obsolete|no longer works|old version|legacy version)\b)")
 AUDIENCE_PENALTY = 0.6
+OLD_VERSION_PENALTY = 0.6
+MINOR_GAP = 5
+YEAR_GAP = 3
+VERSION = re.compile(r"\b([a-z][a-z+#]{2,})\s+v?(\d+(?:\.\d+)+|20\d\d)\b")
 NO_TEACHING_PENALTY = 0.8
 PRODUCT_TITLE = re.compile(
     r"\b(wire|kit|kits|set|pack|bundle|refill|station|machine|gadget|accessor(y|ies)|charger|cable|case|"
@@ -140,6 +150,29 @@ def from_lecture_list(urls: list[str]) -> bool:
     return bool(urls) and all(any(name in url.lower() for name in LECTURE_LISTS) for url in urls)
 
 
+def _version(text: str) -> dict[str, tuple[int, ...]]:
+    return {name: tuple(int(n) for n in number.split(".")) for name, number in VERSION.findall(text)}
+
+
+def _is_old(version: tuple[int, ...], newest: tuple[int, ...]) -> bool:
+    if len(version) == 1 or len(newest) == 1:  # years
+        return len(version) == len(newest) == 1 and newest[0] - version[0] >= YEAR_GAP
+    if version[0] != newest[0]:
+        return version[0] < newest[0]
+    return newest[1] - version[1] >= MINOR_GAP
+
+
+def old_versions(titles: Mapping[str, str]) -> set[str]:
+    """Ids whose title names an old version of a thing another title names a newer version of."""
+    versions = {vid: _version(title) for vid, title in titles.items()}
+    newest: dict[str, tuple[int, ...]] = {}
+    for found in versions.values():
+        for name, version in found.items():
+            if name not in newest or (len(version) == len(newest[name]) and version > newest[name]):
+                newest[name] = version
+    return {vid for vid, found in versions.items() if any(_is_old(v, newest[name]) for name, v in found.items())}
+
+
 def apply_quality(
     query: str,
     relevance: Mapping[str, float],
@@ -153,8 +186,12 @@ def apply_quality(
     about_games = bool(_words(query) & GAME_QUERY_WORDS)
     how_to = bool(HOW_TO_QUERY.search(query_lower))
     personal_money = bool(_words(query) & MONEY_WORDS) and not BUSINESS_TITLE.search(query_lower)
+    asked_version = bool(re.search(r"\d", query_lower))
+    old = set() if asked_version else old_versions({v: (meta.get(v, (None, None))[0] or "").lower() for v in relevance})
     out = {}
     for vid, score in relevance.items():
+        if vid in old:
+            score *= OLD_VERSION_PENALTY
         title, channel = meta.get(vid, (None, None))
         title = (title or "").lower()
         if sensitive and is_authority(channel):
