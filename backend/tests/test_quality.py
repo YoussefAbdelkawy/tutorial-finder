@@ -123,3 +123,15 @@ def test_how_to_searches_lower_titles_that_teach_nothing():
 def test_plain_recipe_titles_are_not_product_listings():
     meta = {"a": ("Softest Homemade White Bread", "The Daily Bake"), "b": ("100% Atta Bread", "Bake With Shivesh")}
     assert apply_quality("how to bake bread at home", {"a": 0.8, "b": 0.8}, meta) == {"a": 0.8, "b": 0.8}
+
+
+def test_videos_only_on_course_lists_count_as_lectures_for_overview_searches():
+    from app.quality import LEVEL_PENALTY, from_lecture_list
+
+    course_list = "https://github.com/Developer-Y/cs-video-courses/blob/HEAD/README.md#L120"
+    assert from_lecture_list([course_list])
+    assert not from_lecture_list([course_list, "https://www.reddit.com/r/learnmachinelearning/x"])  # people too
+    assert not from_lecture_list([])
+    meta = {"a": ("Machine Learning and Physics", "UniHeidelberg"), "b": ("Machine Learning", "StatQuest")}
+    out = apply_quality("machine learning explained", {"a": 0.8, "b": 0.8}, meta, lecture_ids={"a"})
+    assert out == {"a": pytest.approx(0.8 * LEVEL_PENALTY), "b": 0.8}
