@@ -58,6 +58,7 @@ def query_variants(query: str, topic: Topic) -> list[str]:
 MAX_PAGE_BYTES = 2_000_000
 PAGE_TIMEOUT_S = 4  # a slow page is skipped so the whole search stays fast
 PAGES_TOTAL_S = 3.0  # httpx's timeout is per read, so a page that trickles in also needs an overall limit
+LAST_PAGES_S = 1.5  # pages found by the slowest phrasing still get this long
 SNIPPET_CHARS = 500
 USER_AGENT = "TutorialFinder/0.1 (student hackathon project)"
 
@@ -120,23 +121,35 @@ class WebSearchSource(Source):
         if not query or self.provider is None:
             return []
 
-        batches = await asyncio.gather(*(self._search_web(v) for v in query_variants(query, topic)),
-                                       return_exceptions=True)
-        if all(isinstance(b, BaseException) for b in batches):
-            raise batches[0]  # every phrasing failed: let the orchestrator report why
-        results, seen_urls = [], set()
-        for batch in batches:
-            if isinstance(batch, BaseException):
-                log.warning("websearch: one phrasing failed: %r", batch)
+        # Each phrasing's pages start downloading as soon as that phrasing answers,
+        # instead of waiting for the slowest phrasing first.
+        variants = query_variants(query, topic)
+        searches = [asyncio.ensure_future(self._search_web(v)) for v in variants]
+        downloads: dict[asyncio.Future, str] = {}
+        results, seen_urls, errors = [], set(), []
+        loop = asyncio.get_running_loop()
+        first_answer = None
+        for finished in asyncio.as_completed(searches):
+            try:
+                batch = await finished
+            except Exception as error:  # noqa: BLE001 - one phrasing failing shouldn't lose the others
+                log.warning("websearch: one phrasing failed: %r", error)
+                errors.append(error)
                 continue
+            first_answer = first_answer or loop.time()
             for r in batch:
-                if r["url"] not in seen_urls:  # the same page from two phrasings is read once
-                    seen_urls.add(r["url"])
-                    results.append(r)
-        results = [r for r in results if r["url"].startswith("http") and not _matches(_host(r["url"]), SKIP_HOSTS)]
-
-        to_download = [r for r in results if not _matches(_host(r["url"]), NO_DOWNLOAD_HOSTS)][:PAGES_TO_DOWNLOAD]
-        pages = await self._download_all([r["url"] for r in to_download])
+                url = r["url"]
+                if url in seen_urls or not url.startswith("http") or _matches(_host(url), SKIP_HOSTS):
+                    continue  # the same page from two phrasings is read once
+                seen_urls.add(url)
+                results.append(r)
+                if not _matches(_host(url), NO_DOWNLOAD_HOSTS) and len(downloads) < PAGES_TO_DOWNLOAD:
+                    downloads[asyncio.ensure_future(self._download(url))] = url
+        if len(errors) == len(searches):
+            raise errors[0]  # every phrasing failed: let the orchestrator report why
+        # Pages get PAGES_TOTAL_S from the first answer, and at least LAST_PAGES_S after the last one.
+        wait = max(first_answer + PAGES_TOTAL_S - loop.time(), LAST_PAGES_S) if downloads else 0
+        pages = await self._collect(downloads, wait)
         page_html = {url: strip_scripts(p) for url, p in pages.items()}
 
         mentions: list[RawMention] = []
@@ -205,10 +218,14 @@ class WebSearchSource(Source):
 
     async def _download_all(self, urls: list[str]) -> dict[str, str]:
         """Download pages in parallel and keep those that finish within PAGES_TOTAL_S; the rest are skipped."""
-        if not urls:
+        return await self._collect({asyncio.ensure_future(self._download(url)): url for url in urls}, PAGES_TOTAL_S)
+
+    @staticmethod
+    async def _collect(tasks: dict[asyncio.Future, str], timeout: float) -> dict[str, str]:
+        """The pages whose downloads finish within timeout seconds; the rest are cancelled."""
+        if not tasks:
             return {}
-        tasks = {asyncio.ensure_future(self._download(url)): url for url in urls}
-        done, pending = await asyncio.wait(tasks, timeout=PAGES_TOTAL_S)
+        done, pending = await asyncio.wait(tasks, timeout=timeout)
         for task in pending:
             task.cancel()
             log.info("websearch: skipped slow page %s", tasks[task])

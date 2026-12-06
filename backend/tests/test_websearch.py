@@ -252,6 +252,7 @@ def test_a_slow_page_is_skipped_and_the_rest_are_kept(monkeypatch):
     from app.sources import websearch
 
     monkeypatch.setattr(websearch, "PAGES_TOTAL_S", 0.3)
+    monkeypatch.setattr(websearch, "LAST_PAGES_S", 0.3)
     fast = fake_web([])
 
     async def handler(request):
@@ -338,3 +339,33 @@ def test_tavily_out_of_credits_without_serper_is_reported(monkeypatch):
 
     with pytest.raises(httpx.HTTPStatusError):
         asyncio.run(go())
+
+
+def test_pages_download_while_slower_phrasings_are_still_searching(monkeypatch):
+    """A page from the first answer is read during the wait for the slowest phrasing, not after it."""
+    import time
+
+    from app.sources import websearch
+
+    monkeypatch.setattr(websearch, "PAGES_TOTAL_S", 0.3)
+    monkeypatch.setattr(websearch, "LAST_PAGES_S", 0.1)
+    fast = fake_web([])
+    started = {}
+
+    async def handler(request):
+        if request.url.host == "api.tavily.com" and "reddit" in json.loads(request.content)["query"]:
+            await asyncio.sleep(1.0)  # the slowest phrasing
+        elif request.url.host != "api.tavily.com":
+            started.setdefault(str(request.url), time.perf_counter())
+            await asyncio.sleep(0.5)  # every page takes 0.5 s
+        return fast(request)
+
+    async def go():
+        async with httpx.AsyncClient(transport=httpx.MockTransport(handler)) as client:
+            return await WebSearchSource(client, TAVILY).search("learn python", TOPIC)
+
+    start = time.perf_counter()
+    ids = {m.video_id for m in asyncio.run(go())}
+    assert time.perf_counter() - start < 1.4  # 1.0 s search + 0.1 s, not 1.0 + 0.5
+    assert min(started.values()) - start < 0.5  # first pages started before the slow phrasing answered
+    assert "rfscVS0vtbw" in ids  # its page finished while the slow phrasing was still running
