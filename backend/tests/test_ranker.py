@@ -210,3 +210,8 @@ def test_one_channel_or_site_gets_two_places_before_the_rest():
                                                                        m("f", site="two.com", author=None)]
     # a and b fill both the channel's and gmu.edu's two places, so c (same channel) and e (gmu.edu) wait
     assert ids(rank(relevance, mentions, videos, now=NOW)) == ["a", "b", "d", "f", "c", "e"]
+
+
+def test_saved_web_pages_use_the_site_as_author_and_still_count_as_pages():
+    mentions = [m("a", author="realpython.com", site="realpython.com", source="websearch")]
+    assert rank({"a": 0.9}, mentions, {}, now=NOW)[0].why == "Recommended on 1 web page (realpython.com)"

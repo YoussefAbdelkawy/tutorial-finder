@@ -109,6 +109,11 @@ def trust_boost(trust: float) -> float:
     return 1 / (1 + math.log1p(-trust))
 
 
+def _is_page(m: MentionIn) -> bool:
+    """A web page has no author; when saved, the site's name is stored in its place."""
+    return not m.author or m.author.lower() == m.site.lower()
+
+
 def person_key(m: MentionIn) -> tuple[str, str]:
     """Who said it. A web page has no author, so the page's site counts as one person."""
     return (m.source, (m.author or m.site).lower())
@@ -273,7 +278,7 @@ def rank(
                 trust=round(trust, 3),
                 recommenders=recommenders,
                 sites=sites,
-                why=_why(sum(1 for m in fans if m.author), sum(1 for m in fans if not m.author), sites, curated,
+                why=_why(sum(1 for m in fans if not _is_page(m)), sum(1 for m in fans if _is_page(m)), sites, curated,
                          len(critics)),
                 level=(levels or {}).get(vid) or detect_level(video.title if video else None, [m.text for m in ms]),
                 quotes=quotes,
