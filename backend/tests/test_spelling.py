@@ -16,6 +16,7 @@ from app.spelling import fix_query
         ("how to imporve my vollybal serve", "how to improve my volleyball serve"),  # 2 letters left out
         ("begginer piano", "beginner piano"),  # same letters, one doubled in the wrong place
         ("photoshp tutoriel", "photoshop tutorial"),
+        ("best action video game emale mc", "best action video game female mc"),  # first letter left out
     ],
 )
 def test_fixes_typos(typed, fixed):
