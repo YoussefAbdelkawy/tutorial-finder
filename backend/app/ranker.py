@@ -14,6 +14,10 @@
   when people warn against it, so criticism pulls a video down.
 - age factor: halves every 3 years, but never below 0.5, so classics stay in.
 
+A website that belongs to the video's own channel (turbotax.intuit.com for
+TurboTax, kevinstratvert.com for Kevin Stratvert) is promoting, not
+recommending, so its mention keeps the video as a candidate but adds no trust.
+
 Removed or private videos are dropped. Re-uploads (same title and about the
 same length) are merged into one card so their recommendations add up.
 """
@@ -22,7 +26,7 @@ import math
 import re
 from collections import defaultdict
 from collections.abc import Iterable
-from dataclasses import dataclass, field
+from dataclasses import dataclass, field, replace
 from datetime import UTC, datetime
 
 from app.levels import detect_level
@@ -66,6 +70,7 @@ class VideoIn:
     duration_s: int | None = None
     published_at: datetime | None = None
     status: str = "ok"
+    channel: str | None = None
 
 
 @dataclass
@@ -105,6 +110,28 @@ def person_key(m: MentionIn) -> tuple[str, str]:
     return (m.source, (m.author or m.site).lower())
 
 
+# Parts of a host name that say nothing about who owns it.
+_GENERIC_HOST_PARTS = frozenset(
+    "www m en blog blogs docs help support learn app apps shop store forum forums news com org net edu gov co io "
+    "uk us ca au de fr in ai dev tv me info".split()
+)
+
+
+def is_own_site(site: str | None, channel: str | None) -> bool:
+    """True when the site's name and the channel's name match (kevinstratvert.com and "Kevin Stratvert")."""
+    owner = re.sub(r"[^a-z0-9]", "", (channel or "").lower())
+    if len(owner) < 4 or not site:
+        return False
+    for part in site.lower().split("."):
+        part = part.replace("-", "")
+        if len(part) < 4 or part in _GENERIC_HOST_PARTS:
+            continue
+        # most of the channel name ("mdecks" in "mDecks Music"), not one shared word ("python" in "Python Simplified")
+        if (part in owner and len(part) >= len(owner) / 2) or (len(owner) >= 6 and owner in part):
+            return True
+    return False
+
+
 def _title_key(title: str | None) -> str:
     return re.sub(r"[^a-z0-9]+", " ", (title or "").lower()).strip()
 
@@ -138,15 +165,20 @@ def _quote(m: MentionIn) -> dict:
     return {"text": _clip(m.text), "url": m.url, "site": m.site}
 
 
-def _why(recommenders: int, sites: list[str], curated: bool, warnings: int) -> str:
-    if recommenders == 0 and not warnings:
+def _why(people: int, pages: int, sites: list[str], curated: bool, warnings: int) -> str:
+    """people: named posters (Reddit, Stack Exchange...); pages: web pages, which have no author."""
+    where = sites[0] if len(sites) == 1 else f"{len(sites)} sites"
+    if people == 0 and pages == 0 and not warnings:
         why = "Matches your search. Nobody has recommended it yet"
-    elif recommenders == 0:
+    elif people == 0 and pages == 0:
         why = "No recommendations, only warnings"
+    elif people == 0:
+        why = f"Recommended on {pages} web page{'s' if pages > 1 else ''} ({where})"
     else:
-        people = "person" if recommenders == 1 else "people"
-        where = sites[0] if len(sites) == 1 else f"{len(sites)} sites"
-        why = f"Recommended by {recommenders} {people} on {where}"
+        who = f"{people} {'person' if people == 1 else 'people'}"
+        if pages:
+            who += f" and {pages} web page{'s' if pages > 1 else ''}"
+        why = f"Recommended by {who} on {where}"
     if curated:
         why += ", including a curated list"
     if warnings:
@@ -173,7 +205,11 @@ def rank(
     levels: dict[str, str] | None = None,  # levels decided elsewhere (Claude mode) win over the rules
 ) -> list[Ranked]:
     now = now or datetime.now(UTC)
-    mentions = list(mentions)
+    # A channel's own website linking its videos is promotion: a candidate, not a recommendation.
+    mentions = [
+        replace(m, tier=Tier.SEARCH) if videos.get(m.video_id) and is_own_site(m.site, videos[m.video_id].channel) else m
+        for m in mentions
+    ]
     counts: dict[str, int] = defaultdict(int)
     for m in mentions:
         counts[m.video_id] += 1
@@ -231,7 +267,8 @@ def rank(
                 trust=round(trust, 3),
                 recommenders=recommenders,
                 sites=sites,
-                why=_why(recommenders, sites, curated, len(critics)),
+                why=_why(sum(1 for m in fans if m.author), sum(1 for m in fans if not m.author), sites, curated,
+                         len(critics)),
                 level=(levels or {}).get(vid) or detect_level(video.title if video else None, [m.text for m in ms]),
                 quotes=quotes,
                 warnings=warnings,

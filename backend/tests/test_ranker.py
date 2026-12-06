@@ -3,7 +3,7 @@ from datetime import UTC, datetime
 import pytest
 
 from app.sources.base import Tier
-from app.ranker import MentionIn, VideoIn, age_factor, find_reuploads, rank, trust_boost
+from app.ranker import MentionIn, VideoIn, age_factor, find_reuploads, is_own_site, rank, trust_boost
 
 NOW = datetime(2026, 12, 5, tzinfo=UTC)
 
@@ -161,3 +161,33 @@ def test_recommendations_still_win_between_close_matches():
     fans = [m("liked", author=f"u{i}") for i in range(3)]
     found = m("found", author=None, tier=Tier.SEARCH, site="web search")
     assert ids(rank({"liked": 0.8, "found": 0.86}, [*fans, found], {}, now=NOW)) == ["liked", "found"]
+
+
+@pytest.mark.parametrize("site, channel, own", [
+    ("thesalarynegotiator.com", "The Salary Negotiator", True),
+    ("turbotax.intuit.com", "TurboTax", True),
+    ("kevinstratvert.com", "Kevin Stratvert", True),
+    ("mdecks.com", "mDecks Music", True),
+    ("python.org", "Python Simplified", False),  # one shared word isn't ownership
+    ("realpython.com", "Corey Schafer", False),
+    ("news.ycombinator.com", "Fireship", False),
+    ("gmu.edu", None, False),
+])
+def test_is_own_site(site, channel, own):
+    assert is_own_site(site, channel) is own
+
+
+def test_own_site_promotes_but_does_not_recommend():
+    videos = {"ad": VideoIn("ad", title="File your taxes", channel="TurboTax"),
+              "irs": VideoIn("irs", title="Filing taxes the first time", channel="IRSvideos")}
+    mentions = [m("ad", site="turbotax.intuit.com", author=None), m("irs", site="nerdwallet.com", author=None)]
+    out = {r.video_id: r for r in rank({"ad": 0.8, "irs": 0.8}, mentions, videos, now=NOW)}
+    assert out["ad"].recommenders == 0 and out["ad"].trust == 0
+    assert out["ad"].why == "Matches your search. Nobody has recommended it yet"
+    assert out["irs"].recommenders == 1 and out["irs"].why == "Recommended on 1 web page (nerdwallet.com)"
+    assert out["irs"].score > out["ad"].score
+
+
+def test_why_counts_people_and_web_pages_separately():
+    mentions = [m("a", author="a"), m("a", author=None, site="realpython.com")]
+    assert rank({"a": 0.9}, mentions, {}, now=NOW)[0].why == "Recommended by 1 person and 1 web page on 2 sites"

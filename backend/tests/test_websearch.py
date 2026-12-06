@@ -268,3 +268,8 @@ def test_a_slow_page_is_skipped_and_the_rest_are_kept(monkeypatch):
     assert time.perf_counter() - start < 1.5
     assert "rfscVS0vtbw" in ids and "8JJ101D3knE" in ids  # read from the fast page
     assert "SWYqp7iY_Tc" not in ids  # only on the slow page
+
+
+def test_social_pages_are_candidates_not_recommendations():
+    assert tier_for("https://www.pinterest.com/pin/123") == Tier.SEARCH
+    assert tier_for("https://facebook.com/somebrand/videos") == Tier.SEARCH
