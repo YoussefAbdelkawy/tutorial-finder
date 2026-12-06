@@ -11,6 +11,9 @@ A search for an overview ("machine learning explained", "ai for beginners",
 LEVEL_PENALTY: curated lists are full of semester-long courses, which are
 great, but not what someone asking for an explainer wants first.
 
+A video about a video game ("Gta 6 - How to meditate") is lowered by
+GAME_PENALTY when the search isn't about games.
+
 On every search, a title that sells something (review, unboxing, discount
 code, "% off") is lowered by PROMO_PENALTY, unless the search asked for it
 ("best camera review").
@@ -24,6 +27,7 @@ from app.levels import detect_level
 AUTHORITY_BOOST = 1.25
 HYPE_PENALTY = 0.7
 PROMO_PENALTY = 0.75
+GAME_PENALTY = 0.5
 LEVEL_PENALTY = 0.55  # curated lists trust these courses a lot, so a light touch wasn't enough
 
 SENSITIVE_WORDS = frozenset(
@@ -61,6 +65,15 @@ LECTURE_TITLE = re.compile(
     r"(fall|spring|winter|summer|autumn) \d{4}|" + UNIVERSITIES + r")\b"
 )
 LECTURE_CHANNEL = re.compile(r"\b(" + UNIVERSITIES + r"|opencourseware|university|college)\b")
+GAME_TITLE = re.compile(
+    r"\b(gta( ?\d| v| online)?|grand theft auto|minecraft|fortnite|roblox|valorant|elden ring|skyrim|zelda|pokemon|"
+    r"the sims|call of duty|league of legends|genshin|gameplay|walkthrough|let'?s play|speedrun|playthrough|"
+    r"ps[45]|xbox|nintendo)\b"
+)
+GAME_QUERY_WORDS = frozenset(
+    "game games gaming gamer gameplay video gta minecraft fortnite roblox valorant elden skyrim zelda pokemon sims "
+    "playstation ps4 ps5 xbox nintendo switch steam speedrun".split()
+)
 _AUTHORITY_PATTERN = re.compile(r"\b(" + "|".join(re.escape(name) for name in AUTHORITY_CHANNELS) + r")\b")
 
 
@@ -99,6 +112,7 @@ def apply_quality(
     sensitive = is_sensitive(query)
     query_lower = query.lower()
     overview = bool(OVERVIEW_QUERY.search(query_lower))
+    about_games = bool(_words(query) & GAME_QUERY_WORDS)
     out = {}
     for vid, score in relevance.items():
         title, channel = meta.get(vid, (None, None))
@@ -110,6 +124,8 @@ def apply_quality(
         lecture = LECTURE_TITLE.search(title) or LECTURE_CHANNEL.search((channel or "").lower())
         if overview and not is_authority(channel) and (lecture or detect_level(title) == "advanced"):
             score *= LEVEL_PENALTY
+        if not about_games and GAME_TITLE.search(title):
+            score *= GAME_PENALTY
         promo = PROMO_PATTERN.search(title)
         if promo and promo.group(0) not in query_lower:
             score *= PROMO_PENALTY
