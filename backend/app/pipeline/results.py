@@ -13,6 +13,7 @@ Steps:
   5. Save the scores and results, so the next identical search is instant.
 """
 
+import html
 import logging
 import time
 from dataclasses import asdict, dataclass, field
@@ -24,12 +25,12 @@ from sqlalchemy.orm import Session
 
 from app import claude_mode
 from app.config import Settings
+from app.intent import apply_build_intent
 from app.models import Mention, MentionScore, Search, SearchMention, SearchResult, Video
 from app.pipeline.search import normalise, run_search
 from app.ranker import MentionIn, VideoIn, rank
 from app.relevance import Embedder, keyword_relevance, score_videos, video_text
 from app.sources.base import Source
-from app.intent import apply_build_intent
 from app.transcripts import find_moments
 from app.votes import classify_vote
 from app.youtube_links import is_playlist, watch_url
@@ -107,7 +108,7 @@ def _card(row: SearchResult, video: Video | None) -> dict:
         "video_id": row.video_id,
         "url": watch_url(row.video_id) + start,
         "is_playlist": is_playlist(row.video_id),
-        "title": video.title if video else None,
+        "title": html.unescape(video.title) if video and video.title else None,  # rows saved before titles were decoded
         "channel": video.channel if video else None,
         "thumbnail_url": video.thumbnail_url if video else None,
         "duration_s": video.duration_s if video else None,

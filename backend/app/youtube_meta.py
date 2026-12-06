@@ -10,6 +10,7 @@ An ID the API doesn't return is deleted or private, so it's saved with status
 are reused without calling the API, so a repeat search costs no quota.
 """
 
+import html
 import logging
 import re
 from datetime import UTC, datetime, timedelta
@@ -102,6 +103,11 @@ async def _list(client: httpx.AsyncClient, api_key: str, kind: str, ids: list[st
     return response.json().get("items", [])
 
 
+def _text(value: str | None) -> str | None:
+    """Some titles arrive HTML-escaped ("Kotlin &amp; XML"); the page shows text as-is, so decode them."""
+    return html.unescape(value) if value else value
+
+
 def _fill(row: Video, item: dict | None, kind: str) -> None:
     row.meta_fetched_at = datetime.now(UTC)
     if item is None:
@@ -110,9 +116,9 @@ def _fill(row: Video, item: dict | None, kind: str) -> None:
     snippet = item.get("snippet") or {}
     details = item.get("contentDetails") or {}
     row.status = "ok"
-    row.title = snippet.get("title")
+    row.title = _text(snippet.get("title"))
     row.channel_id = snippet.get("channelId")
-    row.channel = snippet.get("channelTitle")
+    row.channel = _text(snippet.get("channelTitle"))
     row.published_at = _parse_time(snippet.get("publishedAt"))
     row.thumbnail_url = _thumbnail(snippet)
     if kind == "videos":
