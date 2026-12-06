@@ -56,3 +56,14 @@ def test_hacker_news_and_devto_skip_non_tech_topics():
                 "putting tips", golf)
 
     assert asyncio.run(go()) == []
+
+
+@pytest.mark.parametrize(
+    ("query", "topic"),
+    [("salary negotiation tips", "careers"), ("how to write a resume", "careers"),
+     ("how to file taxes for the first time", "money"), ("what is an index fund", "money")],
+)
+def test_career_and_money_searches_have_their_own_topics(query, topic):
+    from app.topics import load_topics
+
+    assert load_topics().detect(query).name == topic
