@@ -1,6 +1,6 @@
 """Turn scored mentions into a ranked list of videos.
 
-    score = relevance² x trust boost x age factor
+    score = relevance² x trust boost x popularity x age factor
 
 - relevance (0 to 1): how well the video matches the query (app/relevance.py).
   It multiplies everything, so a famous video about the wrong thing stays low.
@@ -12,6 +12,10 @@
   no opinion adds a little (they still chose to share it).
   boost = 1 + ln(1 + trust) when trust is positive, 1 / (1 + ln(1 + |trust|))
   when people warn against it, so criticism pulls a video down.
+- popularity: 1 + POPULARITY_WEIGHT x (log of the video's views / log of the
+  most-viewed result's views), so the most-watched match gets up to x1.4.
+  Views say people watched it, not that it's good, so this is weaker than one
+  recommendation (x1.9). Videos without a view count get no boost.
 - age factor: halves every 3 years, but never below 0.5, so classics stay in.
 
 A website that belongs to the video's own channel (turbotax.intuit.com for
@@ -40,6 +44,8 @@ VIDEO_AGE_FLOOR = 0.5  # an old video keeps at least half its score
 MENTION_AGE_FLOOR = 0.3  # an old recommendation still counts a little
 PLAIN_LINK_WEIGHT = 0.3  # a link with no opinion either way
 RELEVANCE_POWER = 2  # relevance matters more than one more recommendation
+POPULARITY_WEIGHT = 0.4  # the most-viewed result gets x1.4
+POPULAR_VIEWS = 100_000  # "popular on YouTube" in the card's reason line
 MIN_RELEVANCE = 0.35  # below this the video is about something else
 RELATIVE_RELEVANCE = 0.5  # and below this share of the best match, it's a weak match next to real ones
 MAX_QUOTES = 2
@@ -75,6 +81,7 @@ class VideoIn:
     published_at: datetime | None = None
     status: str = "ok"
     channel: str | None = None
+    view_count: int | None = None
 
 
 @dataclass
@@ -107,6 +114,13 @@ def trust_boost(trust: float) -> float:
     if trust >= 0:
         return 1 + math.log1p(trust)
     return 1 / (1 + math.log1p(-trust))
+
+
+def popularity(views: int | None, most_views: int) -> float:
+    """1 to 1 + POPULARITY_WEIGHT, on a log scale against the most-viewed result."""
+    if not views or most_views <= 1:
+        return 1.0
+    return 1 + POPULARITY_WEIGHT * math.log10(1 + views) / math.log10(1 + most_views)
 
 
 def _is_page(m: MentionIn) -> bool:
@@ -176,10 +190,12 @@ def _quote(m: MentionIn) -> dict:
     return {"text": _clip(m.text), "url": m.url, "site": m.site}
 
 
-def _why(people: int, pages: int, sites: list[str], curated: bool, warnings: int) -> str:
+def _why(people: int, pages: int, sites: list[str], curated: bool, warnings: int, popular: bool = False) -> str:
     """people: named posters (Reddit, Stack Exchange...); pages: web pages, which have no author."""
     where = sites[0] if len(sites) == 1 else f"{len(sites)} sites"
-    if people == 0 and pages == 0 and not warnings:
+    if people == 0 and pages == 0 and not warnings and popular:
+        why = "Matches your search and is popular on YouTube. Nobody has recommended it yet"
+    elif people == 0 and pages == 0 and not warnings:
         why = "Matches your search. Nobody has recommended it yet"
     elif people == 0 and pages == 0:
         why = "No recommendations, only warnings"
@@ -226,6 +242,7 @@ def rank(
         counts[m.video_id] += 1
     alias = find_reuploads(videos, counts)
     best_relevance = max((relevance.get(m.video_id, 0.0) for m in mentions), default=0.0)
+    most_views = max((v.view_count or 0 for v in videos.values()), default=0)
 
     by_video: dict[str, list[MentionIn]] = defaultdict(list)
     for m in mentions:
@@ -269,7 +286,9 @@ def rank(
         curated = any(m.tier == Tier.CURATED for m in fans)
 
         published = video.published_at if video else None
-        score = rel ** RELEVANCE_POWER * trust_boost(trust) * age_factor(published, now, VIDEO_AGE_FLOOR)
+        views = video.view_count if video else None
+        score = (rel ** RELEVANCE_POWER * trust_boost(trust) * popularity(views, most_views)
+                 * age_factor(published, now, VIDEO_AGE_FLOOR))
         results.append(
             Ranked(
                 video_id=vid,
@@ -279,7 +298,7 @@ def rank(
                 recommenders=recommenders,
                 sites=sites,
                 why=_why(sum(1 for m in fans if not _is_page(m)), sum(1 for m in fans if _is_page(m)), sites, curated,
-                         len(critics)),
+                         len(critics), popular=(views or 0) >= POPULAR_VIEWS),
                 level=(levels or {}).get(vid) or detect_level(video.title if video else None, [m.text for m in ms]),
                 quotes=quotes,
                 warnings=warnings,
