@@ -296,3 +296,45 @@ def test_video_search_adds_trusted_channels_for_health_searches():
     queries.clear()
     asyncio.run(go("golf putting tips"))
     assert queries == ["golf putting tips"]  # one call for everything else
+
+
+def test_switches_to_serper_when_tavily_is_out_of_credits(monkeypatch):
+    from app.sources import websearch
+
+    monkeypatch.setattr(websearch, "_tavily_out_of_credits", False)
+    calls = []
+
+    def handler(request):
+        url = str(request.url)
+        calls.append(url.split("/")[2])
+        if url.startswith("https://api.tavily.com"):
+            return httpx.Response(432, json={"detail": {"error": "usage limit"}})
+        if url.startswith("https://google.serper.dev"):
+            return httpx.Response(200, json=SERPER_RESPONSE)
+        return httpx.Response(200, text=REALPYTHON_HTML, headers={"content-type": "text/html"})
+
+    both = Settings(_env_file=None, tavily_api_key="t", serper_api_key="s")
+
+    async def go():
+        async with httpx.AsyncClient(transport=httpx.MockTransport(handler)) as client:
+            first = await WebSearchSource(client, both).search("learn python", TOPIC)
+            calls.clear()
+            await WebSearchSource(client, both).search("learn rust", TOPIC)
+            return first
+
+    assert {m.video_id for m in asyncio.run(go())} >= {"rfscVS0vtbw"}  # served by Serper
+    assert "api.tavily.com" not in calls  # later searches skip Tavily
+
+
+def test_tavily_out_of_credits_without_serper_is_reported(monkeypatch):
+    from app.sources import websearch
+
+    monkeypatch.setattr(websearch, "_tavily_out_of_credits", False)
+
+    async def go():
+        transport = httpx.MockTransport(lambda r: httpx.Response(432))
+        async with httpx.AsyncClient(transport=transport) as client:
+            return await WebSearchSource(client, TAVILY).search("learn python", TOPIC)
+
+    with pytest.raises(httpx.HTTPStatusError):
+        asyncio.run(go())

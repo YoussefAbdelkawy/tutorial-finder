@@ -30,6 +30,9 @@ log = logging.getLogger(__name__)
 
 TAVILY_URL = "https://api.tavily.com/search"
 SERPER_URL = "https://google.serper.dev/search"
+# Tavily answers 432 (plan limit), 433 (pay-as-you-go limit) or 429 (rate limit) when we're out of credits.
+TAVILY_OUT_OF_CREDITS = {429, 432, 433}
+_tavily_out_of_credits = False  # once Tavily says so, use Serper (if there's a key) until the server restarts
 MAX_RESULTS = 10
 PAGES_TO_DOWNLOAD = 12
 
@@ -103,7 +106,7 @@ class WebSearchSource(Source):
 
     @property
     def provider(self) -> str | None:
-        if self.settings.tavily_api_key:
+        if self.settings.tavily_api_key and not (_tavily_out_of_credits and self.settings.serper_api_key):
             return "tavily"
         if self.settings.serper_api_key:
             return "serper"
@@ -164,8 +167,20 @@ class WebSearchSource(Source):
         """Run the search and return [{url, title, snippet}], the same shape for both services.
 
         youtube_only=True searches YouTube pages only (the videos themselves) instead of leaving them out.
+        If Tavily is out of credits and there's a Serper key, this search and later ones go to Serper.
         """
-        provider = self.provider
+        global _tavily_out_of_credits
+        try:
+            return await self._search_with(self.provider, q, youtube_only, max_results)
+        except httpx.HTTPStatusError as error:
+            if (self.provider != "tavily" or error.response.status_code not in TAVILY_OUT_OF_CREDITS
+                    or not self.settings.serper_api_key):
+                raise
+            log.warning("websearch: Tavily is out of credits (%d), switching to Serper", error.response.status_code)
+            _tavily_out_of_credits = True
+            return await self._search_with("serper", q, youtube_only, max_results)
+
+    async def _search_with(self, provider: str | None, q: str, youtube_only: bool, max_results: int) -> list[dict]:
         if provider == "tavily":
             request = {"query": q, "max_results": max_results, "search_depth": "basic"}
             request["include_domains" if youtube_only else "exclude_domains"] = list(SKIP_HOSTS)
