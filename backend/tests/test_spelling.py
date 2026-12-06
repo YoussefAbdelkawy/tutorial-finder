@@ -17,6 +17,7 @@ from app.spelling import fix_query
         ("begginer piano", "beginner piano"),  # same letters, one doubled in the wrong place
         ("photoshp tutoriel", "photoshop tutorial"),
         ("best action video game emale mc", "best action video game female mc"),  # first letter left out
+        ("blender donut tutoral", "blender donut tutorial"),  # donut stays singular
     ],
 )
 def test_fixes_typos(typed, fixed):
@@ -40,6 +41,8 @@ def test_fixes_typos(typed, fixed):
         "mangaka drawing",  # not "manga": letters are never dropped
         "bouldering technique",  # not "mouldering": the first letter is kept
         "git rebase vs merge",  # not "rebate": listed in tech_words.txt
+        "jazz piano voicings",  # not "voicing": a final s is never a typo
+        "how to make a todo app in react",  # not "too": listed in tech_words.txt
     ],
 )
 def test_correct_query_is_unchanged(query):

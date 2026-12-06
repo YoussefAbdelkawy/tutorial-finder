@@ -13,6 +13,8 @@ Rules, so we don't "fix" what isn't broken:
   - A fix keeps the first letter: people rarely mistype it, and changing it
     turned real words into other words ("bouldering" into "mouldering").
     The one exception is a first letter left out ("emale" -> "female").
+  - Adding or removing a final "s" is never a fix: "donut" and "voicings" were
+    right, the dictionary just only knew the other form.
   - A word may change by 1 letter (a swap like "pyhton" counts as 1). Words of
     LONG_WORD letters or more may change by 2, but only in the way typos
     happen: letters left out ("vollybal" -> "volleyball") or the same letters
@@ -75,6 +77,10 @@ def _is_subsequence(short: str, long: str) -> bool:
     return all(ch in letters for ch in short)
 
 
+def _plural_pair(a: str, b: str) -> bool:
+    return a in (b + "s", b + "es") or b in (a + "s", a + "es")
+
+
 def _looks_like_typo(typed: str, fix: str, distance: int) -> bool:
     if fix[0] != typed[0]:
         return fix[1:] == typed  # only the first letter was left out
@@ -88,5 +94,6 @@ def _best_fix(speller: SymSpell, token: str) -> str:
     max_edit = 2 if len(token) >= LONG_WORD else MAX_EDIT
     for suggestion in speller.lookup(token, Verbosity.ALL, max_edit_distance=max_edit):
         if _looks_like_typo(token, suggestion.term, suggestion.distance):
-            return suggestion.term
+            # the best match is the same word's singular or plural: it was already right
+            return token if _plural_pair(token, suggestion.term) else suggestion.term
     return token
