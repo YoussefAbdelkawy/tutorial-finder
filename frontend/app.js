@@ -62,8 +62,15 @@ function clock(seconds) {
   return `${h ? `${h}:` : ""}${mm}:${String(s).padStart(2, "0")}`;
 }
 
+// 1234 -> "1.2K views", 1900000 -> "1.9M views"
+function views(count) {
+  const short = new Intl.NumberFormat("en", { notation: "compact", maximumFractionDigits: 1 }).format(count);
+  return `${short} view${count === 1 ? "" : "s"}`;
+}
+
 function facts(result) {
   const parts = [];
+  if (result.view_count != null) parts.push(views(result.view_count));
   if (!result.is_playlist && result.duration_s) parts.push(duration(result.duration_s)); // playlists show a count badge instead
   if (result.jump_to_s) parts.push(`Starts at ${clock(result.jump_to_s)}`);
   if (result.published_at) parts.push(new Date(result.published_at).getFullYear().toString());

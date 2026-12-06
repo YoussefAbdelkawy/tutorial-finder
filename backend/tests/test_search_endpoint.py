@@ -101,6 +101,7 @@ def test_results_are_ranked_and_saved(env):
     assert git["recommenders"] == 2  # ann counted once
     assert git["url"] == watch_url(GIT)
     assert git["title"].startswith("Undo a git commit") and git["duration_s"] == 540
+    assert git["view_count"] == 1000  # shown on the card as "1K views"
     assert git["why"].startswith("Recommended by 2 people") and git["quotes"]
     old = next(r for r in body["results"] if r["video_id"] == OLD)
     assert old["warnings"]
