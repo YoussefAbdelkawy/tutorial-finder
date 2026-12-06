@@ -13,7 +13,6 @@ Steps:
   5. Save the scores and results, so the next identical search is instant.
 """
 
-import html
 import logging
 import time
 from dataclasses import asdict, dataclass, field
@@ -35,7 +34,7 @@ from app.sources.base import Source
 from app.transcripts import find_moments
 from app.votes import classify_vote
 from app.youtube_links import is_playlist, watch_url
-from app.youtube_meta import fetch_metadata, is_watchable
+from app.youtube_meta import decode_text, fetch_metadata, is_watchable
 
 log = logging.getLogger(__name__)
 
@@ -109,8 +108,8 @@ def _card(row: SearchResult, video: Video | None) -> dict:
         "video_id": row.video_id,
         "url": watch_url(row.video_id) + start,
         "is_playlist": is_playlist(row.video_id),
-        "title": html.unescape(video.title) if video and video.title else None,  # rows saved before titles were decoded
-        "channel": video.channel if video else None,
+        "title": decode_text(video.title) if video else None,  # rows saved before titles were decoded
+        "channel": decode_text(video.channel) if video else None,
         "thumbnail_url": video.thumbnail_url if video else None,
         "duration_s": video.duration_s if video else None,
         "item_count": video.item_count if video else None,
