@@ -11,6 +11,10 @@ A search for an overview ("machine learning explained", "ai for beginners",
 LEVEL_PENALTY: curated lists are full of semester-long courses, which are
 great, but not what someone asking for an explainer wants first.
 
+A money search that doesn't mention a business ("how to file taxes for the
+first time") lowers business videos ("file taxes for your LLC") by
+AUDIENCE_PENALTY: the advice is different and can be wrong for a person.
+
 A video about a video game ("Gta 6 - How to meditate") is lowered by
 GAME_PENALTY when the search isn't about games.
 
@@ -28,6 +32,8 @@ AUTHORITY_BOOST = 1.25
 HYPE_PENALTY = 0.7
 PROMO_PENALTY = 0.75
 GAME_PENALTY = 0.5
+AUDIENCE_PENALTY = 0.6
+BUSINESS_TITLE = re.compile(r"\b(business(es)?|llc|s[ -]?corp|c[ -]?corp|corporation|self[- ]employed|freelancers?|startup)\b")
 LEVEL_PENALTY = 0.55  # curated lists trust these courses a lot, so a light touch wasn't enough
 
 SENSITIVE_WORDS = frozenset(
@@ -113,6 +119,7 @@ def apply_quality(
     query_lower = query.lower()
     overview = bool(OVERVIEW_QUERY.search(query_lower))
     about_games = bool(_words(query) & GAME_QUERY_WORDS)
+    personal_money = bool(_words(query) & MONEY_WORDS) and not BUSINESS_TITLE.search(query_lower)
     out = {}
     for vid, score in relevance.items():
         title, channel = meta.get(vid, (None, None))
@@ -124,6 +131,8 @@ def apply_quality(
         lecture = LECTURE_TITLE.search(title) or LECTURE_CHANNEL.search((channel or "").lower())
         if overview and not is_authority(channel) and (lecture or detect_level(title) == "advanced"):
             score *= LEVEL_PENALTY
+        if personal_money and BUSINESS_TITLE.search(title):
+            score *= AUDIENCE_PENALTY
         if not about_games and GAME_TITLE.search(title):
             score *= GAME_PENALTY
         promo = PROMO_PATTERN.search(title)

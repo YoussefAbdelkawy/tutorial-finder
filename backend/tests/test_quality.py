@@ -99,3 +99,13 @@ def test_game_videos_only_rank_for_game_searches():
     out = apply_quality("how to meditate", {"gta": 0.9, "monk": 0.8}, meta)
     assert out == {"gta": pytest.approx(0.9 * GAME_PENALTY), "monk": 0.8}
     assert apply_quality("minecraft redstone basics", {"a": 0.8}, {"a": ("Minecraft redstone guide", "X")}) == {"a": 0.8}
+
+
+def test_personal_money_searches_lower_business_videos():
+    from app.quality import AUDIENCE_PENALTY
+
+    meta = {"llc": ("How to file taxes for your LLC", "QuickBooks"),
+            "me": ("Filing Taxes For the First Time", "Practical Personal Finance")}
+    out = apply_quality("how to file taxes for the first time", {"llc": 0.9, "me": 0.8}, meta)
+    assert out == {"llc": pytest.approx(0.9 * AUDIENCE_PENALTY), "me": 0.8}
+    assert apply_quality("small business taxes", {"llc": 0.9}, meta) == {"llc": 0.9}  # asked for it
