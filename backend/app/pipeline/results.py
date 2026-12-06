@@ -116,6 +116,7 @@ def _card(row: SearchResult, video: Video | None) -> dict:
         "item_count": video.item_count if video else None,
         "published_at": published.isoformat() if published else None,
         "has_captions": video.has_captions if video else None,
+        "summary": (video.summary or []) if video else [],
         "level": (video.level if video else None) or "unclear",
         "score": row.score,
         "relevance": row.relevance,

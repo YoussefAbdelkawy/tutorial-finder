@@ -20,6 +20,7 @@ from sqlalchemy import select
 from sqlalchemy.orm import Session
 
 from app.models import Video
+from app.summary import summarize
 from app.youtube_links import is_playlist
 
 log = logging.getLogger(__name__)
@@ -84,7 +85,7 @@ async def fetch_metadata(
 
 def _is_fresh(row: Video, fresh_after: datetime) -> bool:
     fetched = row.meta_fetched_at
-    if fetched is None:
+    if fetched is None or (row.status == "ok" and row.summary is None):  # saved before summaries existed
         return False
     if fetched.tzinfo is None:  # SQLite drops the timezone
         fetched = fetched.replace(tzinfo=UTC)
@@ -129,6 +130,7 @@ def _fill(row: Video, item: dict | None, kind: str) -> None:
     row.channel = decode_text(snippet.get("channelTitle"))
     row.published_at = _parse_time(snippet.get("publishedAt"))
     row.thumbnail_url = _thumbnail(snippet)
+    row.summary = summarize(decode_text(snippet.get("description")))
     if kind == "videos":
         row.duration_s = parse_duration(details.get("duration"))
         row.has_captions = details.get("caption") == "true"

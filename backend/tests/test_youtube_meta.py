@@ -164,3 +164,13 @@ def test_titles_escaped_twice_are_fully_decoded():
     assert decode_text("Salary Negotiation: More Money &amp;amp; A Better Offer") == "Salary Negotiation: More Money & A Better Offer"
     assert decode_text("Tom &amp; Jerry") == "Tom & Jerry"
     assert decode_text(None) is None
+
+
+def test_rows_saved_before_summaries_are_fetched_again_once(session):
+    fetch(session, [VIDEO])
+    assert session.get(Video, VIDEO).summary is not None  # [] or bullets, never None after a fetch
+    session.get(Video, VIDEO).summary = None  # as saved before this column existed
+    session.commit()
+    calls = []
+    fetch(session, [VIDEO], calls)
+    assert len(calls) == 1
