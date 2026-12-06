@@ -215,3 +215,21 @@ def test_one_channel_or_site_gets_two_places_before_the_rest():
 def test_saved_web_pages_use_the_site_as_author_and_still_count_as_pages():
     mentions = [m("a", author="realpython.com", site="realpython.com", source="websearch")]
     assert rank({"a": 0.9}, mentions, {}, now=NOW)[0].why == "Recommended on 1 web page (realpython.com)"
+
+
+def test_more_viewed_video_wins_between_equal_matches_nobody_recommended():
+    search = Tier.SEARCH
+    mentions = [m("popular", author=None, tier=search, site="youtube search"),
+                m("unknown", author=None, tier=search, site="youtube search")]
+    videos = {"popular": VideoIn("popular", view_count=1_900_000), "unknown": VideoIn("unknown", view_count=300)}
+    out = rank({"popular": 0.8, "unknown": 0.8}, mentions, videos, now=NOW)
+    assert ids(out) == ["popular", "unknown"]
+    assert out[0].why == "Matches your search and is popular on YouTube. Nobody has recommended it yet"
+    assert out[1].why == "Matches your search. Nobody has recommended it yet"
+
+
+def test_one_recommendation_beats_views_alone():
+    mentions = [m("watched", author=None, tier=Tier.SEARCH, site="youtube search"), m("recommended", author="bob")]
+    videos = {"watched": VideoIn("watched", view_count=5_000_000), "recommended": VideoIn("recommended", view_count=2_000)}
+    out = rank({"watched": 0.8, "recommended": 0.8}, mentions, videos, now=NOW)
+    assert ids(out) == ["recommended", "watched"]

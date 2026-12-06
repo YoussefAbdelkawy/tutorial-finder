@@ -221,7 +221,7 @@ async def find_videos(
                    text=m.text_snippet or "", vote=votes[m.id], author=m.author, upvotes=m.upvotes,
                    posted_at=_aware(m.posted_at), start_s=m.start_s) for m in mentions],
         {i: VideoIn(i, title=v.title, duration_s=v.duration_s, published_at=_aware(v.published_at), status=v.status,
-                    channel=v.channel)
+                    channel=v.channel, view_count=v.view_count)
          for i, v in videos.items()},
         levels=ai.levels if ai is not None else None,
     )[:MAX_RESULTS]
