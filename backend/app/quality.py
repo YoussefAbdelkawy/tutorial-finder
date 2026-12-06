@@ -86,6 +86,8 @@ LECTURE_TITLE = re.compile(
     r"\b(lecture|lec ?\d+|cs ?\d{3}[a-z]?|\d+\.\d{3,}|semester|graduate|phd|seminar|guest lecture|"
     r"(fall|spring|winter|summer|autumn) \d{4}|" + UNIVERSITIES + r")\b"
 )
+# Curated lists made only of university courses: a video found there is a lecture, whatever its title says.
+LECTURE_LISTS = ("cs-video-courses", "university-courses", "ocw.mit.edu")
 LECTURE_CHANNEL = re.compile(r"\b(" + UNIVERSITIES + r"|opencourseware|university|college)\b")
 GAME_TITLE = re.compile(
     r"\b(gta( ?\d| v| online)?|grand theft auto|minecraft|fortnite|roblox|valorant|elden ring|skyrim|zelda|pokemon|"
@@ -127,8 +129,16 @@ def is_authority(channel: str | None) -> bool:
     return bool(channel) and bool(_AUTHORITY_PATTERN.search(channel.lower()))
 
 
+def from_lecture_list(urls: list[str]) -> bool:
+    """True when every page that mentions the video is a university course list."""
+    return bool(urls) and all(any(name in url.lower() for name in LECTURE_LISTS) for url in urls)
+
+
 def apply_quality(
-    query: str, relevance: Mapping[str, float], meta: Mapping[str, tuple[str | None, str | None]]
+    query: str,
+    relevance: Mapping[str, float],
+    meta: Mapping[str, tuple[str | None, str | None]],
+    lecture_ids: set[str] = frozenset(),  # videos only course lists mention (see from_lecture_list)
 ) -> dict[str, float]:
     """relevance adjusted for who made each video and whether its title sells something."""
     sensitive = is_sensitive(query)
@@ -145,7 +155,8 @@ def apply_quality(
             score = min(1.0, score * AUTHORITY_BOOST)
         elif sensitive and HYPE_PATTERN.search(title):
             score *= HYPE_PENALTY
-        lecture = LECTURE_TITLE.search(title) or LECTURE_CHANNEL.search((channel or "").lower())
+        lecture = (vid in lecture_ids or LECTURE_TITLE.search(title)
+                   or LECTURE_CHANNEL.search((channel or "").lower()))
         if overview and not is_authority(channel) and (lecture or detect_level(title) == "advanced"):
             score *= LEVEL_PENALTY
         if how_to and PRODUCT_TITLE.search(title) and not TEACHING_TITLE.search(title):

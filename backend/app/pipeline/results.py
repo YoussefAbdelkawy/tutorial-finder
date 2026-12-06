@@ -28,7 +28,7 @@ from app.config import Settings
 from app.intent import apply_build_intent
 from app.models import Mention, MentionScore, Search, SearchMention, SearchResult, Video
 from app.pipeline.search import normalise, run_search
-from app.quality import apply_quality
+from app.quality import apply_quality, from_lecture_list
 from app.ranker import MentionIn, VideoIn, rank
 from app.relevance import Embedder, keyword_relevance, score_videos, video_text
 from app.sources.base import Source
@@ -209,7 +209,11 @@ async def find_videos(
     texts = [video_text(videos[i].title, videos[i].channel, snippets[i]) for i in ids]
     relevance = dict(zip(ids, score_videos(query_fixed, [videos[i].title for i in ids], texts, embedder)))
     meta = {i: (videos[i].title, videos[i].channel) for i in ids}
-    relevance = apply_quality(query_fixed, apply_build_intent(query_fixed, relevance, meta), meta)
+    urls: dict[str, list[str]] = {}
+    for m in mentions:
+        urls.setdefault(m.video_id, []).append(m.url or "")
+    lecture_ids = {i for i in ids if from_lecture_list(urls.get(i, []))}
+    relevance = apply_quality(query_fixed, apply_build_intent(query_fixed, relevance, meta), meta, lecture_ids)
 
     ranked = rank(
         relevance,
