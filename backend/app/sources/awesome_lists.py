@@ -102,7 +102,7 @@ class AwesomeListsSource(Source):
                 level = len(heading.group(1))
                 headings = headings[: level - 1] + [""] * max(0, level - 1 - len(headings)) + [_clean(heading.group(2))]
                 continue
-            links = find_links(line, skip_host=f"github.com/{repo}")
+            links = find_links(line)
             if not links:
                 continue
             section = " > ".join(h for h in headings if h)
