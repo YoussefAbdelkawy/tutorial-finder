@@ -1,4 +1,4 @@
-// Search page: send the query to /api/search and draw one row per video.
+// Search page: send the query to /api/search and draw one row per result (video, book, course, article or repo).
 const form = document.getElementById("search");
 const input = document.getElementById("q");
 const button = form.querySelector("button");
@@ -9,6 +9,13 @@ const template = document.getElementById("card");
 const note = document.getElementById("note");
 const empty = document.getElementById("empty");
 const levelBar = document.getElementById("levels");
+const kindBar = document.getElementById("kinds");
+// What each kind of result is called, singular and plural, in the order the type chips appear.
+const KINDS = {
+  video: ["Video", "Videos"], playlist: ["Playlist", "Playlists"], course: ["Course", "Courses"],
+  book: ["Book", "Books"], article: ["Article", "Articles"], repo: ["GitHub repo", "GitHub repos"],
+};
+let kind = "";
 const LEVELS = ["beginner", "intermediate", "advanced"];
 // Levels only make sense for some topics ("learn guitar" yes, "fix a merge conflict" no),
 // so the chips appear only when enough results have a clear level.
@@ -44,6 +51,25 @@ function setStatus(text, busy = false) {
     status.append(spin);
   }
   status.append(document.createTextNode(text));
+}
+
+function kindOf(result) {
+  return result.kind || (result.is_playlist ? "playlist" : "video");
+}
+
+function isVideo(result) {
+  return ["video", "playlist"].includes(kindOf(result));
+}
+
+// "3 results", or "3 videos" when every result is a video.
+function counted(results) {
+  const n = results.length;
+  const allVideos = results.every((r) => kindOf(r) === "video");
+  return `${n} ${allVideos ? (n === 1 ? "video" : "videos") : (n === 1 ? "result" : "results")}`;
+}
+
+function host(url) {
+  try { return new URL(url).hostname.replace(/^www\./, ""); } catch { return ""; }
 }
 
 function link(result) {
@@ -98,18 +124,26 @@ function card(result) {
   const url = link(result);
   node.querySelector(".thumb").href = url;
   const img = node.querySelector("img");
+  const type = kindOf(result);
   if (result.thumbnail_url) img.src = result.thumbnail_url;
   else img.remove();
+  if (!isVideo(result)) {
+    node.classList.add("resource");
+    const label = document.createElement("span"); // no picture: the thumbnail space says what it is
+    label.className = "thumb-kind";
+    label.textContent = KINDS[type]?.[0] || "Link";
+    node.querySelector(".thumb").append(label);
+  }
   const a = node.querySelector(".title a");
   a.href = url;
-  a.textContent = result.title || (result.is_playlist ? "YouTube playlist" : "YouTube video");
-  if (result.is_playlist) {
-    const kind = document.createElement("span");
-    kind.className = "kind";
-    kind.textContent = result.item_count ? `Playlist, ${result.item_count} videos` : "Playlist";
-    a.after(kind);
+  a.textContent = result.title || (isVideo(result) ? (result.is_playlist ? "YouTube playlist" : "YouTube video") : host(url));
+  if (type !== "video") {
+    const tag = document.createElement("span");
+    tag.className = "kind";
+    tag.textContent = type === "playlist" && result.item_count ? `Playlist, ${result.item_count} videos` : (KINDS[type]?.[0] || type);
+    a.after(tag);
   }
-  node.querySelector(".channel").textContent = result.channel || "";
+  node.querySelector(".channel").textContent = isVideo(result) ? (result.channel || "") : host(url);
   const factLine = node.querySelector(".facts");
   for (const text of facts(result)) {
     const span = document.createElement("span");
@@ -128,7 +162,7 @@ function card(result) {
   const bullets = summary.querySelector("ul");
   for (const point of result.summary || []) {
     const li = document.createElement("li");
-    if (point.at != null && !result.is_playlist) {
+    if (point.at != null && type === "video") {
       const jump = document.createElement("a"); // a chapter: open the video at that minute
       jump.href = `https://youtu.be/${result.video_id}?t=${point.at}`;
       jump.target = "_blank";
@@ -172,12 +206,36 @@ function showNote(sources) {
 
 function render() {
   const on = [...filterBox.querySelectorAll("input:checked")].map((box) => FILTERS[box.name]);
-  const shown = current.filter((r) => (!level || r.level === level) && on.every((test) => test(r)));
+  const shown = current.filter((r) => (!level || r.level === level) && (!kind || kindOf(r) === kind) && on.every((test) => test(r)));
   list.replaceChildren(...shown.map(card));
   if (current.length) {
     setStatus(shown.length === current.length
-      ? `${current.length} videos${fixedNote}, best match first.`
-      : `Showing ${shown.length} of ${current.length} videos.${shown.length ? "" : " Turn off a filter to see more."}`);
+      ? `${counted(current)}${fixedNote}, best match first.`
+      : `Showing ${shown.length} of ${counted(current)}.${shown.length ? "" : " Turn off a filter to see more."}`);
+  }
+}
+
+// One chip per kind of result, only when the list mixes kinds (videos and books, say).
+function showKinds(results) {
+  const present = Object.keys(KINDS).filter((k) => results.some((r) => kindOf(r) === k));
+  kindBar.hidden = present.length < 2;
+  kindBar.replaceChildren();
+  if (kindBar.hidden) return;
+  const options = [["", `All (${results.length})`],
+    ...present.map((k) => [k, `${KINDS[k][1]} (${results.filter((r) => kindOf(r) === k).length})`])];
+  for (const [value, label] of options) {
+    const chip = document.createElement("button");
+    chip.type = "button";
+    chip.className = "chip";
+    chip.textContent = label;
+    chip.dataset.kind = value;
+    chip.setAttribute("aria-pressed", String(value === ""));
+    chip.addEventListener("click", () => {
+      kindBar.querySelectorAll(".chip").forEach((c) => c.setAttribute("aria-pressed", String(c === chip)));
+      kind = value;
+      render();
+    });
+    kindBar.append(chip);
   }
 }
 
@@ -213,9 +271,10 @@ async function search(query, push = true) {
   note.hidden = true;
   empty.hidden = true;
   levelBar.hidden = true;
+  kindBar.hidden = true;
   filterBox.hidden = true;
   current = [];
-  const slow = setTimeout(() => setStatus("Asking Stack Exchange, Hacker News, forums and curated lists. This can take 20 seconds.", true), SLOW_MS);
+  const slow = setTimeout(() => setStatus("Asking Stack Exchange, Hacker News, forums, Reddit threads and curated lists. This can take 20 seconds.", true), SLOW_MS);
   try {
     const response = await fetch(`/api/search?q=${encodeURIComponent(query)}`);
     if (!response.ok) throw new Error(`The server answered ${response.status}.`);
@@ -224,12 +283,14 @@ async function search(query, push = true) {
     if (push) history.pushState({ q: query }, "", `?q=${encodeURIComponent(query)}`);
     document.title = `${query} - Tutorial Finder`;
     const fixed = page.query_fixed && page.query_fixed !== query.trim().toLowerCase() ? ` for "${page.query_fixed}"` : "";
-    setStatus(page.results.length ? `${page.results.length} videos${fixed}, best match first.` : `No videos found${fixed}.`);
+    setStatus(page.results.length ? `${counted(page.results)}${fixed}, best match first.` : `Nothing found${fixed}.`);
     showNote(page.sources);
     empty.hidden = page.results.length > 0;
     current = page.results;
     level = "";
+    kind = "";
     fixedNote = fixed;
+    showKinds(current);
     showLevels(current);
     filterBox.hidden = !current.length;
     render();
