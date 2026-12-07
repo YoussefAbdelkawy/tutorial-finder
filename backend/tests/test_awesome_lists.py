@@ -55,6 +55,12 @@ def test_courses_on_the_list_count_too_with_their_names():
     assert courses[0].tier is Tier.CURATED
 
 
+def test_other_repos_on_the_list_count():
+    text = "### Python\n* [Requests](https://github.com/psf/requests) - learn python HTTP\n"
+    found = run("python", handler=lambda request: httpx.Response(200, text=text))
+    assert [(m.video_id, m.title) for m in found] == [("repo:github.com/psf/requests", "Requests")]
+
+
 def test_the_lists_own_repo_is_not_a_pick():
     text = "### Python\n* [Contribute](https://github.com/EbookFoundation/free-programming-books) to this python list\n"
     assert run("python", handler=lambda request: httpx.Response(200, text=text)) == []
