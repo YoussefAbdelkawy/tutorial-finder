@@ -24,7 +24,8 @@ from app.cache import cached_fetch
 from app.sources.base import RawMention, Source, Tier
 from app.sources.text import html_to_text
 from app.topics import Topic
-from app.youtube_links import extract_youtube_links, watch_url
+from app.resources import find_links
+from app.youtube_links import watch_url
 
 log = logging.getLogger(__name__)
 
@@ -87,12 +88,12 @@ class DiscourseSource(Source):
         slug, topic_id = thread.get("slug", "topic"), thread.get("id")
         mentions = []
         for post in (thread.get("post_stream") or {}).get("posts", []):
-            links = extract_youtube_links(post.get("cooked"))
+            links = find_links(post.get("cooked"), skip_host=forum)
             if not links:
                 continue
             mentions += [
                 RawMention(
-                    video_id=video_id,
+                    video_id=link.item_id,
                     source=self.name,
                     site=urlsplit(forum).netloc,
                     tier=self.tier,
@@ -101,9 +102,10 @@ class DiscourseSource(Source):
                     author=post.get("username"),
                     upvotes=_likes(post),
                     posted_at=_parse_time(post.get("created_at")),
-                    start_s=start_s,
+                    start_s=link.start_s,
+                    title=link.title,
                 )
-                for video_id, start_s in links
+                for link in links
             ]
         return mentions
 

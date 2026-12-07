@@ -17,7 +17,8 @@ from app.cache import cached_fetch
 from app.sources.base import RawMention, Source, Tier
 from app.sources.text import html_to_text
 from app.topics import Topic
-from app.youtube_links import extract_youtube_links, watch_url
+from app.resources import find_links
+from app.youtube_links import watch_url
 
 log = logging.getLogger(__name__)
 
@@ -70,7 +71,10 @@ class HackerNewsSource(Source):
     def _mentions_from_hit(self, hit: dict) -> list[RawMention]:
         # A story can link a video directly (its url) or in its text. A comment has comment_text.
         text = " ".join(filter(None, [hit.get("url"), hit.get("story_text"), hit.get("comment_text")]))
-        links = extract_youtube_links(text)
+        # A "Show HN" story is the author showing their own project: its link isn't a recommendation.
+        own_story = (hit.get("title") or "").lower().startswith("show hn")
+        text = text if not own_story else " ".join(filter(None, [hit.get("story_text"), hit.get("comment_text")]))
+        links = find_links(text)
         if not links:
             return []
 
@@ -81,7 +85,7 @@ class HackerNewsSource(Source):
 
         return [
             RawMention(
-                video_id=video_id,
+                video_id=link.item_id,
                 source=self.name,
                 site="news.ycombinator.com",
                 tier=self.tier,
@@ -90,9 +94,10 @@ class HackerNewsSource(Source):
                 author=hit.get("author"),
                 upvotes=hit.get("points"),  # stories have points; Algolia doesn't give comment points
                 posted_at=posted_at,
-                start_s=start_s,
+                start_s=link.start_s,
+                title=link.title,
             )
-            for video_id, start_s in links
+            for link in links
         ]
 
 

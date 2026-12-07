@@ -28,7 +28,8 @@ from app.cache import cached_fetch
 from app.sources.base import RawMention, Source, Tier
 from app.sources.text import html_to_text, query_words
 from app.topics import Topic
-from app.youtube_links import extract_youtube_links, watch_url
+from app.resources import find_links
+from app.youtube_links import watch_url
 
 log = logging.getLogger(__name__)
 
@@ -156,7 +157,7 @@ class StackExchangeSource(Source):
         return data.get("items", [])
 
     def _mentions(self, site: str, post: dict, question: dict, url: str) -> list[RawMention]:
-        links = extract_youtube_links(post.get("body"))
+        links = find_links(post.get("body"))
         if not links:
             return []
         owner = post.get("owner") or {}
@@ -164,7 +165,7 @@ class StackExchangeSource(Source):
         posted_at = datetime.fromtimestamp(post["creation_date"], UTC) if post.get("creation_date") else None
         return [
             RawMention(
-                video_id=video_id,
+                video_id=link.item_id,
                 source=self.name,
                 site=urlsplit(question["link"]).netloc,
                 tier=self.tier,
@@ -174,9 +175,10 @@ class StackExchangeSource(Source):
                 author_reputation=owner.get("reputation"),
                 upvotes=post.get("score"),
                 posted_at=posted_at,
-                start_s=start_s,
+                start_s=link.start_s,
+                title=link.title,
             )
-            for video_id, start_s in links
+            for link in links
         ]
 
 

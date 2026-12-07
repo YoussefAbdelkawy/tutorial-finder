@@ -94,3 +94,16 @@ def test_cached_search_makes_no_second_request():
         second = run_search(handler, cache=session)
     assert len(calls) == 2  # two queries the first time, none the second
     assert len(first) == len(second) == 4
+
+
+def test_repos_and_books_in_comments_count_but_a_show_hn_link_does_not():
+    import httpx as _httpx
+
+    source = HackerNewsSource(_httpx.AsyncClient())
+    comment = {"objectID": "1", "author": "pat", "story_title": "Ask HN: learning Rust?",
+               "comment_text": 'Read <a href="https://doc.rust-lang.org/book/">the book</a> and '
+                               'do <a href="https://github.com/rust-lang/rustlings">rustlings</a>'}
+    assert [(m.video_id, m.title) for m in source._mentions_from_hit(comment)] == [
+        ("book:doc.rust-lang.org/book", "the book"), ("repo:github.com/rust-lang/rustlings", "rustlings")]
+    show = {"objectID": "2", "author": "me", "title": "Show HN: my Rust course", "url": "https://github.com/me/rust-course"}
+    assert source._mentions_from_hit(show) == []

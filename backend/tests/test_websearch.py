@@ -83,6 +83,20 @@ def test_returns_article_and_forum_mentions():
     ]
 
 
+BOOK_HTML = """<p>Prefer reading? The best beginner book is
+<a href="https://www.amazon.com/Python-Crash-Course-3rd-Ed/dp/1718502702/ref=x">Python Crash Course</a>.
+Our own <a href="https://realpython.com/blog/python-first-steps-guide/">first steps guide</a> is free too.</p>"""
+
+
+def test_books_on_a_page_count_with_their_name_and_nearby_text_but_not_its_own_posts(monkeypatch):
+    monkeypatch.setitem(globals(), "REALPYTHON_HTML", REALPYTHON_HTML + BOOK_HTML)
+    books = [m for m in run(TAVILY) if ":" in m.video_id]
+    assert [(m.video_id, m.title, m.site) for m in books] == [
+        ("book:amazon.com/dp/1718502702", "Python Crash Course", "realpython.com"),
+    ]
+    assert "best beginner book" in books[0].text_snippet
+
+
 def test_page_mentions_keep_start_time_and_nearby_text():
     first = run(TAVILY)[0]
     assert first.start_s == 60

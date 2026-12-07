@@ -274,6 +274,34 @@ def find_resources(text: str | None, *, skip_host: str | None = None) -> list[Re
     return list(found.values())
 
 
+MAX_RESOURCES_PER_POST = 15  # a page linking 200 things is a directory, not a recommendation of each
+
+
+@dataclass(frozen=True)
+class Link:
+    item_id: str  # YouTube video/playlist ID or resource ID
+    start_s: int | None  # start time of a video link
+    title: str | None  # resources only: the link's words (videos get theirs from YouTube)
+
+
+def find_links(text: str | None, *, skip_host: str | None = None, resources: bool = True) -> list[Link]:
+    """YouTube videos and playlists first, then books, courses, articles and repos, each once."""
+    from app.youtube_links import extract_youtube_links  # here, not at the top: youtube_links imports nothing from us
+
+    links = [Link(i, start, None) for i, start in extract_youtube_links(text)]
+    if resources:
+        links += [Link(r.id, None, r.title) for r in find_resources(text, skip_host=skip_host)[:MAX_RESOURCES_PER_POST]]
+    return links
+
+
+def context_around(markup: str, item_id: str, before: int = 600, after: int = 300) -> str | None:
+    """The slice of a page around the first place the item is linked, or None if it isn't found."""
+    i = markup.lower().find(needle(item_id).lower()) if is_resource_id(item_id) else markup.find(item_id)
+    if i < 0:
+        return None
+    return markup[max(0, i - before): i + after]
+
+
 def _same_site(host: str, other: str) -> bool:
     return host == other or host.endswith("." + other) or other.endswith("." + host)
 
