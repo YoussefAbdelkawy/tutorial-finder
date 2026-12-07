@@ -194,6 +194,8 @@ def _course(host: str, segs: list[str]):
         return ("book", "doc.rust-lang.org/book", "The Rust Programming Language") if segs[:1] == ["book"] else None
     if host in _WHOLE_SITE_BOOKS:
         return "book", host, _WHOLE_SITE_BOOKS[host]
+    if host == "cs50.harvard.edu" and segs:  # one site, many courses: /x, /ai, /sql...
+        return "course", f"cs50.harvard.edu/{segs[0]}".lower(), None
     if host in _WHOLE_SITE_COURSES:
         return "course", host, _WHOLE_SITE_COURSES[host]
     if host == "khanacademy.org" and len(segs) >= 2 and segs[0] not in ("profile", "login", "signup", "about"):
@@ -208,6 +210,8 @@ def _course(host: str, segs: list[str]):
         return None
     if host == "edx.org" and segs[0] == "learn" and len(segs) >= 3:
         length = 3  # edx.org/learn/<subject>/<course>
+    if host == "ocw.mit.edu" and len(segs) >= 3 and not re.search(r"\d", segs[1]):
+        length = 3  # the old ocw.mit.edu/courses/<department>/<course>
     return "course", f"{host}/{'/'.join(segs[:length])}".lower(), _slug_title(segs[length - 1])
 
 
@@ -245,11 +249,31 @@ def _clean_title(text: str | None) -> str | None:
     return text[:MAX_TITLE_CHARS]
 
 
-def find_resources(text: str | None, *, skip_host: str | None = None) -> list[Resource]:
+def _any_link(url: str, kind: str) -> Resource | None:
+    """Any web page as a resource of the given kind: a list of books says every link on it is a book."""
+    try:
+        parts = urlsplit(html.unescape(url.strip()).rstrip(".,;:!?)"))
+    except ValueError:
+        return None
+    host, segs = _host(parts.netloc), _seg(parts.path)
+    if parts.scheme not in ("http", "https") or "." not in host or host in ("youtube.com", "youtu.be"):
+        return None
+    if segs and re.search(r"\.(png|jpe?g|gif|svg|webp)$", segs[-1], re.IGNORECASE):
+        return None
+    canonical = f"{host}/{'/'.join(segs)}".rstrip("/")
+    query = "&".join(q for q in parts.query.split("&") if q and not q.lower().startswith(("utm_", "ref=", "fbclid")))
+    if query:  # view.php?id=42: the query is what names the page
+        canonical += "?" + query
+    return Resource(f"{kind}:{canonical}", kind, "https://" + canonical, _slug_title(segs[-1]) if segs else None)
+
+
+def find_resources(text: str | None, *, skip_host: str | None = None, kind: str | None = None) -> list[Resource]:
     """Every book, course, article and repo linked in text, Markdown or HTML, once each, in order.
 
     skip_host leaves out links to the page's own site (its other posts, its own
     course), which are the site promoting itself, not recommending something.
+    kind says what every link is when the page is a list of one kind (a list of
+    free books): then any link counts, not only the shapes classify() knows.
     The title is the link's own text when it has some, else a name read from the URL.
     """
     if not text:
@@ -265,6 +289,12 @@ def find_resources(text: str | None, *, skip_host: str | None = None) -> list[Re
     urls = list(labels) + [html.unescape(u) for u in _URL_RE.findall(text)]
     for url in urls:
         resource = classify(url)
+        if kind is not None:
+            known = resource
+            resource = _any_link(url, kind)
+            if known is not None and resource is not None:  # keep the clean ID (no Amazon book name...)
+                canonical = known.id.split(":", 1)[1]
+                resource = Resource(f"{kind}:{canonical}", kind, known.url, known.title)
         if resource is None or resource.id in found:
             continue
         if own_host and _same_site(_host(urlsplit(url).netloc), own_host):
@@ -284,13 +314,13 @@ class Link:
     title: str | None  # resources only: the link's words (videos get theirs from YouTube)
 
 
-def find_links(text: str | None, *, skip_host: str | None = None, resources: bool = True) -> list[Link]:
+def find_links(text: str | None, *, skip_host: str | None = None, kind: str | None = None) -> list[Link]:
     """YouTube videos and playlists first, then books, courses, articles and repos, each once."""
     from app.youtube_links import extract_youtube_links  # here, not at the top: youtube_links imports nothing from us
 
     links = [Link(i, start, None) for i, start in extract_youtube_links(text)]
-    if resources:
-        links += [Link(r.id, None, r.title) for r in find_resources(text, skip_host=skip_host)[:MAX_RESOURCES_PER_POST]]
+    found = find_resources(text, skip_host=skip_host, kind=kind)
+    links += [Link(r.id, None, r.title) for r in found[:MAX_RESOURCES_PER_POST]]
     return links
 
 

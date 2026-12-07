@@ -18,6 +18,9 @@ from app.youtube_links import is_playlist
     ("https://www.khanacademy.org/math/algebra/x2f8bb11595b61c86:foundation", "course:khanacademy.org/math/algebra", "Algebra"),
     ("https://www.skillshare.com/en/classes/watercolor-basics/123", "course:skillshare.com/classes/watercolor-basics", "Watercolor basics"),
     ("https://www.justinguitar.com/classes/beginner-guitar-course-grade-one", "course:justinguitar.com", "Justin Guitar"),
+    ("https://cs50.harvard.edu/ai/2024/", "course:cs50.harvard.edu/ai", None),
+    ("https://ocw.mit.edu/courses/electrical-engineering-and-computer-science/6-0001-intro-python/", "course:ocw.mit.edu/courses/electrical-engineering-and-computer-science/6-0001-intro-python", "6 0001 intro python"),
+    ("https://ocw.mit.edu/courses/18-06-linear-algebra-spring-2010/", "course:ocw.mit.edu/courses/18-06-linear-algebra-spring-2010", "18 06 linear algebra spring 2010"),
     ("https://github.com/sindresorhus/awesome", "repo:github.com/sindresorhus/awesome", "sindresorhus/awesome"),
     ("https://github.com/jwasham/coding-interview-university/blob/main/README.md", "repo:github.com/jwasham/coding-interview-university", "jwasham/coding-interview-university"),
     ("https://dev.to/alice/how-to-learn-rust-in-2026-4k2j", "article:dev.to/alice/how-to-learn-rust-in-2026-4k2j", "How to learn rust in 2026"),
@@ -77,3 +80,20 @@ def test_ids_never_look_like_youtube_ids():
     assert not is_playlist(rid)
     assert needle("book:amazon.com/dp/0132350882") == "0132350882"
     assert needle("repo:github.com/a/b") == "a/b"
+
+
+def test_a_list_keeps_the_query_that_names_the_page():
+    found = find_resources("[CS250](https://learn.saylor.org/course/view.php?id=61&utm_source=x)", kind="course")
+    assert [r.id for r in found] == ["course:learn.saylor.org/course/view.php?id=61"]
+
+
+def test_a_list_of_books_makes_every_link_a_book():
+    text = ("* [Think Python](https://greenteapress.com/wp/think-python-2e/) - Allen B. Downey\n"
+            "* [Dive into Python 3](https://github.com/diveintomark/diveintopython3)\n"
+            "* [Python Crash Course](https://www.amazon.com/Python-Crash-Course/dp/1718502702)\n"
+            "* ![cover](https://example.com/cover.png) [video](https://youtu.be/dQw4w9WgXcQ)\n")
+    assert [(r.id, r.title) for r in find_resources(text, kind="book")] == [
+        ("book:greenteapress.com/wp/think-python-2e", "Think Python"),
+        ("book:github.com/diveintomark/diveintopython3", "Dive into Python 3"),
+        ("book:amazon.com/dp/1718502702", "Python Crash Course"),
+    ]

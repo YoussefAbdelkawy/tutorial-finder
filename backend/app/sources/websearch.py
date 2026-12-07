@@ -37,11 +37,12 @@ _tavily_out_of_credits = False  # once Tavily says so, use Serper (if there's a 
 MAX_RESULTS = 10
 PAGES_TO_DOWNLOAD = 12
 
-# Different phrasings find different pages: "best ... videos" finds roundup
-# articles, "reddit" finds forum threads, and the plain query finds course pages.
+# Different phrasings find different pages: "best resources" finds roundup
+# articles that list books, courses and videos together, "reddit" finds forum
+# threads, and "youtube tutorial" finds pages that embed videos.
 QUERY_VARIANTS = (
     "{q} youtube tutorial recommended",
-    "best youtube videos to learn {q}",
+    "best resources to learn {q} books courses videos",
     "{q} youtube reddit",
 )
 # When the topic names a subreddit, the reddit phrasing asks for it by name
@@ -52,7 +53,8 @@ SUBREDDIT_VARIANT = "{q} youtube reddit r/{sub}"
 
 def query_variants(query: str, topic: Topic) -> list[str]:
     """The phrasings to search for, the reddit one aimed at the topic's main subreddit if it has one."""
-    variants = [v.format(q=query) for v in QUERY_VARIANTS]
+    subject = query[len("learn "):] if query.lower().startswith("learn ") else query  # not "to learn learn python"
+    variants = [v.format(q=subject if "to learn {q}" in v else query) for v in QUERY_VARIANTS]
     if topic.subreddits:
         variants[-1] = SUBREDDIT_VARIANT.format(q=query, sub=topic.subreddits[0])
     return variants

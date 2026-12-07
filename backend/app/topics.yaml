@@ -5,7 +5,8 @@
 # subreddits:          without the r/
 # discourse_forums:    base URLs of Discourse forums (they all share one API)
 # awesome_lists:       GitHub lists of good resources: owner/repo (its README) or owner/repo/path/file.md.
-#                      Only lists that actually link YouTube videos are worth adding.
+#                      Lists of videos, books, courses or repos all work. A file in a "books/" or
+#                      "courses/" folder makes every link on it that kind.
 #
 # tech:               true for programming-like topics: only these search Hacker News and dev.to,
 #                     so "ramen from scratch" doesn't get "build an LLM from scratch".
@@ -32,7 +33,7 @@ topics:
     stackexchange_sites: [stackoverflow, softwareengineering, gamedev]
     subreddits: [learnprogramming, webdev, gamedev]
     discourse_forums: [https://forum.freecodecamp.org]
-    awesome_lists: [EbookFoundation/free-programming-books/courses/free-courses-en.md, practical-tutorials/project-based-learning]
+    awesome_lists: [EbookFoundation/free-programming-books/courses/free-courses-en.md, practical-tutorials/project-based-learning, EbookFoundation/free-programming-books/books/free-programming-books-langs.md]
 
   python:
     changes_fast: true
@@ -41,7 +42,7 @@ topics:
     stackexchange_sites: [stackoverflow, datascience]
     subreddits: [learnpython, python]
     discourse_forums: [https://discuss.python.org, https://forum.freecodecamp.org]
-    awesome_lists: [EbookFoundation/free-programming-books/courses/free-courses-en.md, Developer-Y/cs-video-courses]
+    awesome_lists: [EbookFoundation/free-programming-books/courses/free-courses-en.md, Developer-Y/cs-video-courses, EbookFoundation/free-programming-books/books/free-programming-books-langs.md]
 
   web:
     changes_fast: true
@@ -50,7 +51,7 @@ topics:
     stackexchange_sites: [stackoverflow, webmasters]
     subreddits: [webdev, learnjavascript, reactjs]
     discourse_forums: [https://forum.freecodecamp.org]
-    awesome_lists: [EbookFoundation/free-programming-books/courses/free-courses-en.md, practical-tutorials/project-based-learning]
+    awesome_lists: [EbookFoundation/free-programming-books/courses/free-courses-en.md, practical-tutorials/project-based-learning, EbookFoundation/free-programming-books/books/free-programming-books-langs.md]
 
   devops:
     changes_fast: true
@@ -68,7 +69,7 @@ topics:
     stackexchange_sites: [stackoverflow, datascience, stats, dba]
     subreddits: [learnmachinelearning, datascience, SQL]
     discourse_forums: [https://discuss.pytorch.org]
-    awesome_lists: [Developer-Y/cs-video-courses, EbookFoundation/free-programming-books/courses/free-courses-en.md]
+    awesome_lists: [Developer-Y/cs-video-courses, EbookFoundation/free-programming-books/courses/free-courses-en.md, EbookFoundation/free-programming-books/books/free-programming-books-langs.md]
 
   math:
     tech: true
@@ -82,7 +83,7 @@ topics:
     stackexchange_sites: [music]
     subreddits: [guitarlessons, piano, WeAreTheMusicMakers]
     discourse_forums: []
-    awesome_lists: []
+    awesome_lists: [sfischer13/awesome-guitar]
 
   comedy:
     keywords: [stand-up, standup, comedy, comedian, improv]

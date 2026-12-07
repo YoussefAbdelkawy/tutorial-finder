@@ -28,10 +28,10 @@ def fake_github(request: httpx.Request) -> httpx.Response:
     raise AssertionError(f"unexpected request to {url}")
 
 
-def run(query, lists=(LIST,), handler=fake_github):
+def run(query, lists=(LIST,), handler=fake_github, tech=True):
     async def go():
         async with httpx.AsyncClient(transport=httpx.MockTransport(handler)) as client:
-            return await AwesomeListsSource(client).search(query, Topic("t", awesome_lists=tuple(lists)))
+            return await AwesomeListsSource(client).search(query, Topic("t", awesome_lists=tuple(lists), tech=tech))
 
     return asyncio.run(go())
 
@@ -51,14 +51,21 @@ def test_courses_on_the_list_count_too_with_their_names():
     assert [(m.video_id, m.title) for m in courses] == [
         ("course:coursera.org/learn/interactive-python-1", "An Introduction to Interactive Programming in Python (Part 1)"),
         ("course:coursera.org/learn/interactive-python-2", "An Introduction to Interactive Programming in Python (Part 2)"),
+        ("course:bento.io/topic/python", "Bento Python Learning Track"),  # a course list: any site counts
     ]
     assert courses[0].tier is Tier.CURATED
 
 
 def test_other_repos_on_the_list_count():
     text = "### Python\n* [Requests](https://github.com/psf/requests) - learn python HTTP\n"
-    found = run("python", handler=lambda request: httpx.Response(200, text=text))
+    found = run("python", lists=("owner/list",), handler=lambda request: httpx.Response(200, text=text))
     assert [(m.video_id, m.title) for m in found] == [("repo:github.com/psf/requests", "Requests")]
+
+
+def test_repos_are_left_out_of_non_tech_topics():
+    text = "### Guitar\n* [SciTuner](https://github.com/k/scituner) guitar tuner\n* [Justin Guitar](https://www.justinguitar.com)\n"
+    found = run("guitar", lists=("owner/list",), handler=lambda request: httpx.Response(200, text=text), tech=False)
+    assert [m.video_id for m in found] == ["course:justinguitar.com"]
 
 
 def test_the_lists_own_repo_is_not_a_pick():
@@ -77,7 +84,7 @@ def test_word_in_the_line_matches_outside_its_section():
 
 
 def test_playlists_count_and_other_sections_are_left_out():
-    ids = [m.video_id for m in run("git merge conflict")]
+    ids = [m.video_id for m in run("git merge conflict") if ":" not in m.video_id]  # videos and playlists
     assert ids == [
         "apGV9Kg7ics",
         "PLErOmyzRKOCoLfGDg91NbuGlRahF5mElq",  # a whole course (playlist)
@@ -103,7 +110,7 @@ def test_repo_without_path_reads_its_readme_trying_lowercase_names():
 
 def test_missing_or_broken_list_is_skipped(caplog):
     mentions = run("python", lists=["nobody/missing", "nobody/down/list.md", LIST])
-    assert len(mentions) == 5  # 3 videos and 2 Coursera courses
+    assert len(mentions) == 6  # 3 videos and 3 courses
     assert "skipped nobody/missing" in caplog.text and "skipped nobody/down/list.md" in caplog.text
 
 
@@ -116,3 +123,15 @@ def test_html_entities_in_entries_are_decoded():
     text = "### JavaScript\n* [Unit Testing &amp; BDD](https://youtu.be/u5cLK1UrFyQ) - Traversy Media\n"
     mentions = run("javascript", handler=lambda r: httpx.Response(200, text=text))
     assert mentions[0].text_snippet == "[JavaScript] Unit Testing & BDD - Traversy Media"
+
+
+@pytest.mark.parametrize("path, kind", [
+    ("books/free-programming-books-langs.md", "book"),
+    ("courses/free-courses-en.md", "course"),
+    ("README.md", None),
+    ("docs/books-i-like.md", None),  # only a folder named for the kind counts
+])
+def test_list_kind_comes_from_the_folder(path, kind):
+    from app.sources.awesome_lists import list_kind
+
+    assert list_kind(path) == kind
