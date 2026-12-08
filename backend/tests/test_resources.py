@@ -62,7 +62,7 @@ def test_finds_links_in_html_with_their_text_and_skips_menus_and_own_site():
     found = find_resources(page, skip_host="https://www.myblog.com/blog/current-post")
     assert [(r.id, r.title) for r in found] == [
         ("book:amazon.com/dp/0132350882", "Clean Code by Robert Martin"),
-        ("repo:github.com/donnemartin/system-design-primer", "this repo"),
+        ("repo:github.com/donnemartin/system-design-primer", "donnemartin/system-design-primer"),
     ]
 
 
@@ -97,3 +97,10 @@ def test_a_list_of_books_makes_every_link_a_book():
         ("book:github.com/diveintomark/diveintopython3", "Dive into Python 3"),
         ("book:amazon.com/dp/1718502702", "Python Crash Course"),
     ]
+
+
+def test_link_words_that_are_part_of_a_sentence_give_way_to_the_name_in_the_url():
+    text = ('<a href="https://pickupmusic.com/blog/beginner-guide-buying-guitar">beginner guide to buying a guitar here</a> '
+            '<a href="https://www.coursera.org/learn/guitar">Introduction to Guitar</a> '
+            '<a href="https://www.udemy.com/course/x1">check out this course</a>')
+    assert [r.title for r in find_resources(text)] == ["Beginner guide buying guitar", "Introduction to Guitar", "check out this course"]

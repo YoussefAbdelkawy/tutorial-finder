@@ -104,6 +104,6 @@ def test_repos_and_books_in_comments_count_but_a_show_hn_link_does_not():
                "comment_text": 'Read <a href="https://doc.rust-lang.org/book/">the book</a> and '
                                'do <a href="https://github.com/rust-lang/rustlings">rustlings</a>'}
     assert [(m.video_id, m.title) for m in source._mentions_from_hit(comment)] == [
-        ("book:doc.rust-lang.org/book", "the book"), ("repo:github.com/rust-lang/rustlings", "rustlings")]
+        ("book:doc.rust-lang.org/book", "The Rust Programming Language"), ("repo:github.com/rust-lang/rustlings", "rustlings")]
     show = {"objectID": "2", "author": "me", "title": "Show HN: my Rust course", "url": "https://github.com/me/rust-course"}
     assert source._mentions_from_hit(show) == []
