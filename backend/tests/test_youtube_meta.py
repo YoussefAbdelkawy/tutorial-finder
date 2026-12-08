@@ -174,3 +174,13 @@ def test_rows_saved_before_summaries_are_fetched_again_once(session):
     calls = []
     fetch(session, [VIDEO], calls)
     assert len(calls) == 1
+
+
+def test_rows_saved_before_like_counts_are_fetched_again(session):
+    fetch(session, [VIDEO])
+    row = session.get(Video, VIDEO)
+    row.meta_fetched_at = datetime(2026, 12, 7, tzinfo=UTC)
+    session.commit()
+    calls = []
+    fetch(session, [VIDEO], calls)
+    assert len(calls) == 1

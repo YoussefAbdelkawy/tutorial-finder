@@ -80,7 +80,7 @@ def test_criticized_video_drops():
     assert ids(rank({"a": 0.8, "b": 0.7}, praised, {}, now=NOW))[0] == "a"
     out = rank({"a": 0.8, "b": 0.7}, criticized, {}, now=NOW)
     assert ids(out) == ["b", "a"]
-    assert out[1].warnings and "3 warnings" in out[1].why
+    assert out[1].warnings and "3 people warn against it" in out[1].why
 
 
 def test_against_beats_for_from_same_person():
@@ -285,3 +285,10 @@ def test_viewer_counts_say_how_many_comments_were_read_and_list_every_complaint(
     more = r.details["more_quotes"]
     assert more[0]["tone"] == "against" and "didn't work" in more[0]["text"]  # ...but it isn't hidden either
     assert len(more) == 7  # 8 fans minus the 2 shown as quotes, plus the complaint, capped at MORE_QUOTES
+
+
+def test_one_line_on_a_huge_list_counts_less_than_on_a_short_one():
+    big = [m(f"b{i}", author=None, site="github.com/big/list", tier=Tier.CURATED) for i in range(30)]
+    small = m("s", author=None, site="github.com/small/list", tier=Tier.CURATED)
+    out = {r.video_id: r for r in rank({**{f"b{i}": 0.8 for i in range(30)}, "s": 0.8}, [*big, small], {}, now=NOW)}
+    assert out["b0"].trust == pytest.approx(out["s"].trust * 0.4)

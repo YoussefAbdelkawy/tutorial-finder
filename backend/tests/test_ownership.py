@@ -47,3 +47,9 @@ def test_self_promotion_signals():
     assert not is_self_promotion("realpython.com", None, ["Real Python"], "Corey Schafer")
     # nothing known about the video
     assert not is_self_promotion("howcast.com", None, [], None)
+
+
+def test_a_blog_posts_byline_names_its_owner():
+    page = '<p class="byline">By <a href="/u/cm">Cameron McKenzie</a></p><a rel="author" href="/x">Jane Codes</a>'
+    assert page_owners(page) == ["Jane Codes", "Cameron McKenzie"]
+    assert is_self_promotion("theserverside.com", None, page_owners(page), "Cameron McKenzie")
