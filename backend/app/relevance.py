@@ -78,10 +78,15 @@ def _load() -> Embedder | None:
         log.warning("relevance: sentence-transformers not installed, using keyword matching")
         return None
     try:
-        model = SentenceTransformer(name, device="cpu")
-    except Exception as error:  # noqa: BLE001 - offline, bad name, no disk...
-        log.warning("relevance: couldn't load %s (%r), using keyword matching", name, error)
-        return None
+        # Already downloaded? Load it from disk without asking Hugging Face whether it changed:
+        # those checks are several web requests on every server start.
+        model = SentenceTransformer(name, device="cpu", local_files_only=True)
+    except Exception:  # noqa: BLE001 - not downloaded yet: the normal load below fetches it
+        try:
+            model = SentenceTransformer(name, device="cpu")
+        except Exception as error:  # noqa: BLE001 - offline, bad name, no disk...
+            log.warning("relevance: couldn't load %s (%r), using keyword matching", name, error)
+            return None
     log.info("relevance: loaded %s", name)
     return _SentenceTransformerEmbedder(model)
 
