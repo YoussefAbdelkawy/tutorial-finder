@@ -5,62 +5,95 @@
   <meta name="viewport" content="width=device-width, initial-scale=1">
   <title>Tutorial Finder</title>
   <meta name="description" content="Find the videos, books, courses and repos that real communities recommend, ranked by how well they match what you want to learn.">
+  <meta name="theme-color" content="#f2f4f8" media="(prefers-color-scheme: light)">
+  <meta name="theme-color" content="#0d1424" media="(prefers-color-scheme: dark)">
   <link rel="preconnect" href="https://fonts.googleapis.com">
   <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
-  <link href="https://fonts.googleapis.com/css2?family=Atkinson+Hyperlegible:ital,wght@0,400;0,700;1,400&display=swap" rel="stylesheet">
+  <link rel="preconnect" href="https://i.ytimg.com">
+  <link href="https://fonts.googleapis.com/css2?family=Atkinson+Hyperlegible:ital,wght@0,400;0,700;1,400&family=Bricolage+Grotesque:opsz,wght@12..96,600;12..96,800&display=swap" rel="stylesheet">
   <link rel="stylesheet" href="style.css">
 </head>
 <body>
   <a class="skip" href="#results">Skip to results</a>
   <header class="top">
-    <p class="brand">Tutorial Finder</p>
-    <p class="tagline">Videos, books, courses and repos that people on Reddit, Stack Exchange, Hacker News, forums and curated lists actually recommend.</p>
+    <a class="brand" href="/" aria-label="Tutorial Finder, start over">
+      <svg class="brand-mark" viewBox="0 0 24 24" aria-hidden="true"><path d="M4 5h11a5 5 0 0 1 0 10H9l-5 4z"/></svg>
+      Tutorial Finder
+    </a>
   </header>
 
   <main>
-    <form id="search" class="ask" role="search" novalidate>
-      <label for="q" class="ask-label">What do you want to learn?</label>
-      <div class="ask-row">
-        <input id="q" name="q" type="search" autocomplete="off" spellcheck="true" minlength="2" maxlength="200"
-               required placeholder="how to undo a git commit" aria-describedby="q-hint">
-        <button type="submit">Find</button>
-      </div>
-      <p id="q-hint" class="hint">Any topic works: coding, guitar, sourdough, stand-up. Typos are fixed for you.</p>
-    </form>
+    <section class="hero" aria-label="Search">
+      <form id="search" class="ask" role="search" novalidate>
+        <label for="q" class="ask-label">What do you want to learn?</label>
+        <p class="lede">We read what people on Reddit, Stack Exchange, Hacker News, forums and curated lists recommend, then rank the videos, books, courses and repos they point to.</p>
+        <div class="ask-row">
+          <input id="q" name="q" type="search" autocomplete="off" spellcheck="true" minlength="2" maxlength="200"
+                 required placeholder="how to undo a git commit" aria-describedby="q-hint">
+          <button type="submit">Find</button>
+        </div>
+        <p id="q-hint" class="hint">Any topic works. Typos are fixed for you.</p>
+        <div class="tries" id="tries" aria-label="Example searches">
+          <span class="tries-label">Try</span>
+          <button type="button" class="try">git rebase</button>
+          <button type="button" class="try">sourdough starter</button>
+          <button type="button" class="try">guitar barre chords</button>
+          <button type="button" class="try">learn rust</button>
+          <button type="button" class="try">red velvet cookies</button>
+        </div>
+      </form>
+    </section>
 
     <div id="status" class="status" role="status" aria-live="polite"></div>
     <p id="note" class="note" hidden></p>
-    <div id="kinds" class="levels" role="group" aria-label="Show only this kind of result" hidden></div>
-    <div id="levels" class="levels" role="group" aria-label="Show results for level" hidden></div>
-    <fieldset id="filters" class="filters" hidden>
-      <legend>Only show videos that</legend>
-      <label><input type="checkbox" name="captions"> have captions written by a person</label>
-      <label><input type="checkbox" name="short"> are under 10 minutes</label>
-      <label><input type="checkbox" name="recent"> came out in the last 2 years</label>
-    </fieldset>
-    <section id="empty" class="empty" hidden aria-labelledby="empty-title">
-      <h2 id="empty-title">Not enough recommendations yet</h2>
-      <p>No one on the sites we check has recommended a video, book or course for this yet. Try:</p>
-      <ul>
-        <li>Fewer or broader words, like "sourdough" instead of "sourdough with rye starter at high altitude"</li>
-        <li>The common name of the tool or skill, like "git rebase" or "guitar barre chords"</li>
-        <li>Checking the spelling of names</li>
-      </ul>
-    </section>
-    <ol id="results" class="results" aria-label="Ranked results"></ol>
+
+    <div class="layout">
+      <aside id="filters" class="panel" aria-label="Filters" hidden>
+        <div class="group">
+          <h2 class="group-title" id="type-title">Type</h2>
+          <div id="kinds" class="chips" role="group" aria-labelledby="type-title"></div>
+        </div>
+        <div class="group">
+          <h2 class="group-title" id="level-title">Level</h2>
+          <div id="levels" class="chips" role="group" aria-labelledby="level-title"></div>
+          <p id="level-note" class="group-note" hidden>None of these results say which level they are for.</p>
+        </div>
+        <fieldset id="video-opts" class="group checks">
+          <legend class="group-title">Videos only</legend>
+          <label><input type="checkbox" name="captions"> Captions by a person</label>
+          <label><input type="checkbox" name="short"> Under 10 minutes</label>
+          <label><input type="checkbox" name="recent"> From the last 2 years</label>
+          <p class="group-note">Books, courses and other links stay in the list.</p>
+        </fieldset>
+        <button type="button" id="clear" class="clear" hidden>Clear filters</button>
+      </aside>
+
+      <section class="feed" aria-label="Results">
+        <section id="empty" class="empty" hidden aria-labelledby="empty-title">
+          <h2 id="empty-title">Not enough recommendations yet</h2>
+          <p>No one on the sites we check has recommended a video, book or course for this yet. Try:</p>
+          <ul>
+            <li>Fewer or broader words, like "sourdough" instead of "sourdough with rye starter at high altitude"</li>
+            <li>The common name of the tool or skill, like "git rebase" or "guitar barre chords"</li>
+            <li>Checking the spelling of names</li>
+          </ul>
+        </section>
+        <ol id="results" class="results" aria-label="Ranked results"></ol>
+      </section>
+    </div>
   </main>
 
   <template id="card">
     <li class="card">
       <a class="thumb" target="_blank" rel="noopener" tabindex="-1" aria-hidden="true"></a>
       <div class="body">
+        <p class="meta"><span class="rank"></span><span class="kind"></span><span class="channel"></span></p>
         <h2 class="title"><a target="_blank" rel="noopener"></a></h2>
-        <p class="channel"></p>
         <p class="facts"></p>
-        <details class="summary"><summary>What's in it</summary><ul></ul></details>
         <p class="why"></p>
         <ul class="warnings"></ul>
         <ul class="quotes"></ul>
+        <details class="summary"><summary>What's in it</summary><ul></ul></details>
       </div>
     </li>
   </template>
