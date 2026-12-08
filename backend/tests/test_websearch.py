@@ -178,7 +178,7 @@ def test_sends_three_phrasings_and_reads_each_page_once():
     run(TAVILY, seen=seen)
     queries = sorted(json.loads(r.content)["query"] for r in seen if r.method == "POST")
     assert queries == [
-        "best youtube videos to learn learn python",
+        "best resources to learn python books courses videos",
         "learn python youtube reddit",
         "learn python youtube tutorial recommended",
     ]
