@@ -69,4 +69,4 @@ def test_a_site_whose_footer_names_the_channel_is_its_own():
     owners = page_owners(SERVERSIDE)
     assert is_self_promotion("theserverside.com", None, owners, "Cameron McKenzie", "UC" + "c" * 22)
     assert not is_self_promotion("theserverside.com", None, owners, "Eye on Tech", "UC" + "e" * 22)
-    assert not is_self_promotion("theserverside.com", None, owners, "Spring", "UC" + "s" * 22)  # too short a name
+    assert not is_self_promotion("theserverside.com", None, owners, "Informa", "UC" + "s" * 22)  # too short a name
