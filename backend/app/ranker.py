@@ -67,6 +67,8 @@ QUOTE_CHARS = 220
 REUPLOAD_SECONDS = 5  # durations this close count as the same video
 THIN_EVIDENCE = 0.6  # backed only by one bare link (a list line, no words of its own): counts for less
 LIST_SOURCES = ("awesome_lists", "github_lists")  # their lines are "for" by being listed, not by saying why
+MIN_AGREE = 10  # likes on the "it worked" comments worth mentioning on the card
+AGREE_BOOST = 4  # a viewer's weight grows by log10(likes + 1) / AGREE_BOOST, so 10k likes count twice
 MIN_VIEWER_WARNINGS = 2  # one unhappy commenter isn't a warning; two or more are shown
 MAX_PER_SOURCE = 2  # places per channel and per recommending site, before the rest get a turn
 VIEWER_SITE = "YouTube comments"  # app/comments.SITE: every video has its own, so it isn't one source
@@ -101,6 +103,7 @@ class VideoIn:
     channel: str | None = None
     view_count: int | None = None
     channel_id: str | None = None
+    about: str | None = None  # the channel's handle and description, lowercase (app/channel_about.py)
 
 
 @dataclass
@@ -189,18 +192,25 @@ def _quote(m: MentionIn) -> dict:
     return {"text": _clip(m.text), "url": m.url, "site": m.site}
 
 
+def _short_count(n: int) -> str:
+    return f"{n / 1_000_000:.1f}M" if n >= 1_000_000 else f"{n / 1000:.1f}k" if n >= 10_000 else f"{n:,}"
+
+
 def _why(people: int, pages: int, sites: list[str], curated: bool, warnings: int, popular: bool = False,
-         viewers: int = 0, read: int | None = None, problems: int = 0) -> str:
+         viewers: int = 0, read: int | None = None, problems: int = 0, agree: int = 0) -> str:
     """people: named posters (Reddit, Stack Exchange...); pages: web pages, which have no author;
-    viewers: commenters on the video who say it worked or helped, out of `read` comments read;
-    problems: commenters who say it didn't work for them."""
+    viewers: commenters on the video who say it worked or helped, out of the top `read` comments;
+    problems: commenters who say it didn't work for them;
+    agree: likes on the "it worked" comments, the other viewers who said the same with a click."""
     why = _why_community(people, pages, sites, curated, warnings, popular)
     if not viewers and not (read and problems):
         return why
     if read:  # say how big the sample was: 8 of 100, not "8 viewers" as if that were everyone
-        said = f"{viewers} of {read} comments read say it worked or helped"
+        said = f"{viewers} of the top {read} comments say it worked or helped"
         if problems:
             said += f", {problems} had problems"
+        if agree >= MIN_AGREE:
+            said += f". {_short_count(agree)} people liked those comments"
     else:
         said = f"{viewers} viewer{'s' if viewers > 1 else ''} say{'s' if viewers == 1 else ''} it worked or helped"
     if why.startswith("Matches your search"):
@@ -257,7 +267,7 @@ def rank(
     # The video's own maker linking it is promotion: a candidate, not a recommendation.
     mentions = [
         replace(m, tier=Tier.SEARCH) if (v := videos.get(m.video_id)) and m.tier != Tier.SEARCH
-        and is_self_promotion(m.site, m.author, m.owners, v.channel, v.channel_id) else m
+        and is_self_promotion(m.site, m.author, m.owners, v.channel, v.channel_id, v.about) else m
         for m in mentions
     ]
     counts: dict[str, int] = defaultdict(int)
@@ -301,6 +311,8 @@ def rank(
             weight = Tier(m.tier).weight * age_factor(m.posted_at, now, MENTION_AGE_FLOOR)
             if _is_page(m) and per_page[m.site] > BIG_PAGE:
                 weight *= BIG_PAGE_WEIGHT
+            if m.tier == Tier.VIEWER and m.upvotes:  # others who liked "this worked for me" said it too
+                weight *= 1 + min(1.0, math.log10(m.upvotes + 1) / AGREE_BOOST)
             trust += {"for": weight, "against": -weight}.get(m.vote, weight * PLAIN_LINK_WEIGHT)
 
         fans = [m for m in people.values() if m.vote != "against" and Tier(m.tier).recommends]
@@ -322,6 +334,7 @@ def rank(
                 if m.text.strip() and _quote(m)["url"] not in shown]
         more = list({q["url"]: q for q in more}.values())[:MORE_QUOTES]
         viewers_for = sum(1 for m in fans if m.tier == Tier.VIEWER and m.vote == "for")
+        agree = sum(m.upvotes or 0 for m in fans if m.tier == Tier.VIEWER and m.vote == "for")
         read = sum((comments_read or {}).get(g, 0) for g in group) or None
         recommenders = len(fans)  # sharing a link without comment still counts
         curated = any(m.tier == Tier.CURATED for m in fans)
@@ -350,13 +363,14 @@ def rank(
                          [s for s in sites if s != VIEWER_SITE], curated,
                          sum(1 for m in critics if m.tier != Tier.VIEWER),  # viewers' complaints: "had problems"
                          popular=(views or 0) >= POPULAR_VIEWS, viewers=viewers_for, read=read,
-                         problems=len(viewer_critics)),
+                         problems=len(viewer_critics), agree=agree),
                 level=(levels or {}).get(vid) or detect_level(video.title if video else None, [m.text for m in ms]),
                 quotes=quotes,
                 warnings=warnings,
                 merged_ids=group[1:],
                 jump_to_s=jump_point(m for m in ms if m.vote != "against" and m.video_id == vid),
-                details={"viewers": {"for": viewers_for, "against": len(viewer_critics), "read": read},
+                details={"viewers": {"for": viewers_for, "against": len(viewer_critics), "read": read,
+                                     "likes": agree},
                          "more_quotes": more},
             )
         )
