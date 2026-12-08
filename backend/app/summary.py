@@ -23,8 +23,12 @@ BULLET_CHARS = 90
 SENTENCES = 2
 
 TIMESTAMP = re.compile(r"^[^\w\[(]*[\[(]?((?:\d{1,2}:)?\d{1,2}:\d{2})[\])]?\s*[-–—:|.)]*\s*(.+?)\s*$")
+TRAILING_TIME = re.compile(r"^\W*([^\d\s].*?)\s*[-–—:|]?\s*[\[(]?((?:\d{1,2}:)?\d{1,2}:\d{2})[\])]?\s*$")
 INLINE_CHAPTER = re.compile(
     r"(?<![\d:])((?:\d{1,2}:)?\d{1,2}:\d{2})(?![\d:])\s*[-–—:|.)]*\s*([^\d\s][^\n]*?)\s*(?=[-–—|•]?\s*(?:\d{1,2}:)?\d{1,2}:\d{2}(?![\d:])|$)"
+)
+INLINE_NAME_FIRST = re.compile(
+    r"([^\d\s][^\n]*?)\s*[-–—:|(\[]*\s*((?:\d{1,2}:)?\d{1,2}:\d{2})(?![\d:])[\])]?[\s,;|•-]*"
 )
 LIST_ITEM = re.compile(r"^\s*(?:[-•*▪►✔✅]|\d{1,2}[.)])\s+(.+?)\s*$")
 PROMO = re.compile(
@@ -112,9 +116,18 @@ def summarize(description: str | None, title: str | None = None) -> list[dict]:
         match = TIMESTAMP.match(line)
         if match and not PROMO.search(match.group(2)):
             chapters.append({"text": _short(match.group(2)), "at": _seconds(match.group(1))})
+    if len(chapters) < MIN_CHAPTERS:  # the name first: "Intro - 00:26", "Mixing Dough (04:15)"
+        chapters = [{"text": _short(m.group(1)), "at": _seconds(m.group(2))}
+                    for line in lines if (m := TRAILING_TIME.match(line)) and not PROMO.search(m.group(1))]
     if len(chapters) < MIN_CHAPTERS:  # chapters on one line, or after a label: "Timestamps: 0:26 - Intro 1:15 - ..."
-        chapters = [{"text": _short(m.group(2)), "at": _seconds(m.group(1))} for line in lines
-                    for m in INLINE_CHAPTER.finditer(line) if not PROMO.search(m.group(2))]
+        chapters = []
+        for line in lines:
+            line = re.sub(r"^\W*(?:time ?stamps?|chapters?|contents?|in this video)\s*:\s*", "", line, flags=re.IGNORECASE)
+            if re.match(r"^\W*(?:\d{1,2}:)?\d{1,2}:\d{2}", line):  # time first: "0:26 - Intro 1:15 - Starter"
+                pairs = [(m.group(1), m.group(2)) for m in INLINE_CHAPTER.finditer(line)]
+            else:  # name first: "Intro 0:26 Starter 1:15", so each time belongs to the words before it
+                pairs = [(m.group(2), m.group(1)) for m in INLINE_NAME_FIRST.finditer(line)]
+            chapters += [{"text": _short(name), "at": _seconds(time)} for time, name in pairs if not PROMO.search(name)]
     if len(chapters) >= MIN_CHAPTERS:
         useful = [c for c in chapters if not SKIP_CHAPTERS.match(c["text"])]
         return useful[:MAX_BULLETS]

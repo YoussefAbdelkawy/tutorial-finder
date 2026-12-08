@@ -102,3 +102,11 @@ def test_chapters_written_on_one_line_are_still_chapters():
     out = summarize("Timestamps: 00:26 - Intro 01:15 - Sourdough Starter 04:15 - Mixing Dough 06:26 - Shaping Dough")
     assert out == [{"text": "Sourdough Starter", "at": 75}, {"text": "Mixing Dough", "at": 255},
                    {"text": "Shaping Dough", "at": 386}]
+
+
+def test_chapters_with_the_name_before_the_time_keep_their_own_times():
+    expected = [{"text": "Sourdough Starter", "at": 75}, {"text": "Mixing Dough", "at": 255},
+                {"text": "Shaping Dough", "at": 386}]
+    assert summarize("Intro 00:26 Sourdough Starter 01:15 Mixing Dough 04:15 Shaping Dough 06:26") == expected
+    assert summarize("Intro - 00:26\nSourdough Starter - 01:15\nMixing Dough - 04:15\nShaping Dough - 06:26") == expected
+    assert summarize("Chapters: Intro (00:26), Sourdough Starter (01:15), Mixing Dough (04:15), Shaping Dough (06:26)") == expected
