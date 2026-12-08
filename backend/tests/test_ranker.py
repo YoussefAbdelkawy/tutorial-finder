@@ -172,6 +172,13 @@ def test_recommendations_still_win_between_close_matches():
     ("realpython.com", "Corey Schafer", False),
     ("news.ycombinator.com", "Fireship", False),
     ("gmu.edu", None, False),
+    ("howcast.com", "HowcastSportsFitness", True),  # one brand, several channels
+    ("www.howcast.com", "Howcast", True),
+    ("wikihow.com", "wikiHow Tech", True),
+    ("guitar.com", "Guitar Lessons 365", False),  # an English word, not a brand
+    ("music.com", "Music Theory Guy", False),
+    ("howcast.com", "Expert Village", False),
+    ("nerdwallet.com", "Nerd Snipe", False),  # the channel doesn't start with the whole brand
 ])
 def test_is_own_site(site, channel, own):
     assert is_own_site(site, channel) is own
