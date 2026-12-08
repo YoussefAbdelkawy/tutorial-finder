@@ -68,15 +68,28 @@ REQUEST = re.compile(r"\b(would love (?:to see|if)|please (?:make|do|show)|you s
                      r"next video|i wish you)", re.IGNORECASE)
 
 
+# "never failed", "hasn't failed me", "isn't confusing": the complaint word, said the other way round
+NEGATED = re.compile(r"\b(?:never|not|no|n'?t|hasn'?t|haven'?t|isn'?t|wasn'?t)\s+(?:\w+\s+)?$", re.IGNORECASE)
+
+
+def _complaints(text: str) -> list[re.Match]:
+    return [m for m in VIEWER_AGAINST.finditer(text) if not NEGATED.search(text[:m.start()])]
+
+
 def viewer_vote(text: str) -> str:
-    """for / against / none for one comment."""
+    """for / against / none for one comment.
+
+    When a comment has both, the outcome it ends on wins: "failed until I followed your
+    directions, both loaves came out perfect" worked; "thank you so much but it didn't
+    work" didn't.
+    """
     if len(text.split()) < MIN_WORDS:
         return "none"
-    if VIEWER_AGAINST.search(text):
+    against = _complaints(text)
+    praise = [] if REQUEST.search(text) else list(VIEWER_FOR.finditer(text))
+    if against and (not praise or against[-1].start() > praise[-1].start()):
         return "against"
-    if VIEWER_FOR.search(text) and not REQUEST.search(text):
-        return "for"
-    return "none"
+    return "for" if praise else "none"
 
 
 QUOTE_LEAD = 60  # characters kept before the words that say it worked
@@ -84,7 +97,8 @@ QUOTE_LEAD = 60  # characters kept before the words that say it worked
 
 def _around_outcome(text: str, vote: str) -> str:
     """A long comment, starting just before the part that says it worked (or didn't), so the card quote shows it."""
-    match = (VIEWER_FOR if vote == "for" else VIEWER_AGAINST).search(text)
+    matches = list(VIEWER_FOR.finditer(text)) if vote == "for" else _complaints(text)
+    match = matches[-1] if matches else None
     if match is None or match.start() <= QUOTE_LEAD:
         return text
     start = text.rfind(" ", 0, match.start() - QUOTE_LEAD) + 1

@@ -132,3 +132,16 @@ def test_a_long_story_is_quoted_from_where_it_says_it_worked():
              "rounds and a take-home test, and I was so nervous. I used your script and got the job offer at 20% more!")
     quote = to_mentions("aaaaaaaaaaa", [thread("c1", story)])[0].text
     assert quote.startswith("…") and "got the job offer" in quote[:120]
+
+
+@pytest.mark.parametrize(
+    ("text", "vote"),
+    [
+        ("I failed until I followed your directions. Both loaves came out perfect", "for"),  # ends happy
+        ("I always failed at bread. Followed this and it came out great", "for"),
+        ("Thank you so much but it didn't work for me", "against"),  # ends unhappy
+        ("This recipe has never failed me, made it ten times", "none"),  # "never failed" is no complaint
+    ],
+)
+def test_a_comment_with_praise_and_a_complaint_counts_as_how_it_ends(text, vote):
+    assert viewer_vote(text) == vote
