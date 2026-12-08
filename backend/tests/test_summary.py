@@ -38,7 +38,7 @@ def test_a_list_in_the_description_becomes_bullets_without_promotion():
 
 def test_otherwise_the_first_sentences_without_links_or_contact_lines():
     assert [b["text"] for b in summarize(PROSE)] == [
-        "In this video I show you how to make soft healthy cookies with no sugar.",
+        "I show you how to make soft healthy cookies with no sugar.",
         "They take ten minutes and use three ingredients.",
     ]
 
@@ -61,3 +61,38 @@ Disclaimer: This video does not provide professional medical advice, diagnosis o
 These soft cookies use oats, banana and cocoa. They bake in twelve minutes."""
     assert [b["text"] for b in summarize(description, title)] == [
         "These soft cookies use oats, banana and cocoa.", "They bake in twelve minutes."]
+
+
+def test_sales_talk_is_not_a_summary():
+    description = """These soft and chewy red velvet cookies have a luscious cream cheese frosting inside and out. I love the play of flavors and the cookies themselves are just plain delicious.
+Get the recipe: https://example.com"""
+    assert summarize(description) == []
+
+
+def test_greetings_and_lead_ins_are_dropped():
+    out = summarize("Hey guys! In this video, I will show you how to draw a horse step by step. "
+                    "We start with simple shapes and then add the muscles. Enjoy the amazing result!")
+    assert [b["text"] for b in out] == ["I will show you how to draw a horse step by step.",
+                                        "We start with simple shapes and then add the muscles."]
+
+
+def test_a_pasted_transcript_gives_no_bullets():
+    assert summarize(" ".join(["so today we are going to talk about how to draw a horse and um"] * 40)) == []
+
+
+def test_promotion_is_dropped_per_sentence_and_the_rest_kept():
+    assert [b["text"] for b in summarize("MY UDEMY COURSES ARE 87.5% OFF TIL December 19th ($9.99). "
+                                         "In this video I cover lists and loops.")] == ["I cover lists and loops."]
+    assert summarize("Shop the gear in this video below! We bake a loaf with a 12 hour cold proof.")[0]["text"] == \
+        "We bake a loaf with a 12 hour cold proof."
+    assert summarize("Circle Line Art School Hi, my name is Tom McPherson and I founded the school. "
+                     "In this lesson you will learn to draw a horse.")[0]["text"] == "You will learn to draw a horse."
+
+
+def test_bulleted_chapters_lose_their_bullet_and_generic_ones_are_skipped():
+    out = summarize("► 1:01 Intro\n► 3:10 Overview\n► 5:50 Japanese Writing Systems\n► 9:30 Hiragana basics")
+    assert out == [{"text": "Japanese Writing Systems", "at": 350}, {"text": "Hiragana basics", "at": 570}]
+
+
+def test_one_word_lists_are_not_a_summary():
+    assert summarize("Materials:\n- Pencil\n- Eraser\n- Paper") == []

@@ -389,3 +389,8 @@ def test_page_owner_travels_with_its_mentions(monkeypatch):
     monkeypatch.setitem(globals(), "REALPYTHON_HTML", '<meta property="og:site_name" content="Real Python">' + REALPYTHON_HTML)
     first = run(TAVILY)[0]
     assert first.site == "realpython.com" and first.owners == ["Real Python"]
+
+
+def test_how_to_questions_ask_for_resources_to_learn_the_skill():
+    assert query_variants("how to draw a horse", Topic("art"))[1] == "best resources to learn to draw a horse books courses videos"
+    assert query_variants("learn python", Topic("python"))[1] == "best resources to learn python books courses videos"
