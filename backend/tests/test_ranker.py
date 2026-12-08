@@ -279,9 +279,9 @@ def test_viewer_counts_say_how_many_comments_were_read_and_list_every_complaint(
     sad = m("v", author="sad", vote="against", tier=Tier.VIEWER, site="YouTube comments", source="youtube_comments",
             text="didn't work for me, too runny")
     (r,) = rank({"v": 0.8}, [*happy, sad], {"v": VideoIn("v", title="Cookies")}, now=NOW, comments_read={"v": 100})
-    assert r.why == "8 of 100 comments read say it worked or helped, 1 had problems"
+    assert r.why == "8 of the top 100 comments say it worked or helped, 1 had problems"
     assert r.warnings == []  # one complaint isn't a warning...
-    assert r.details["viewers"] == {"for": 8, "against": 1, "read": 100}
+    assert r.details["viewers"] == {"for": 8, "against": 1, "read": 100, "likes": 0}
     more = r.details["more_quotes"]
     assert more[0]["tone"] == "against" and "didn't work" in more[0]["text"]  # ...but it isn't hidden either
     assert len(more) == 7  # 8 fans minus the 2 shown as quotes, plus the complaint, capped at MORE_QUOTES
@@ -292,3 +292,16 @@ def test_one_line_on_a_huge_list_counts_less_than_on_a_short_one():
     small = m("s", author=None, site="github.com/small/list", tier=Tier.CURATED)
     out = {r.video_id: r for r in rank({**{f"b{i}": 0.8 for i in range(30)}, "s": 0.8}, [*big, small], {}, now=NOW)}
     assert out["b0"].trust == pytest.approx(out["s"].trust * 0.4)
+
+
+def test_likes_on_it_worked_comments_count_and_are_shown():
+    def fans(video_id, likes):
+        return [m(video_id, author=f"{video_id}{i}", tier=Tier.VIEWER, site="YouTube comments",
+                  source="youtube_comments", text="made these, came out perfect", upvotes=likes) for i in range(3)]
+    out = {r.video_id: r for r in rank({"liked": 0.8, "quiet": 0.8}, fans("liked", 4000) + fans("quiet", 0),
+                                       {"liked": VideoIn("liked", title="Cookies"), "quiet": VideoIn("quiet", title="Cookies")},
+                                       now=NOW, comments_read={"liked": 100, "quiet": 100})}
+    assert out["liked"].trust > out["quiet"].trust
+    assert out["liked"].why == "3 of the top 100 comments say it worked or helped. 12.0k people liked those comments"
+    assert out["quiet"].why == "3 of the top 100 comments say it worked or helped"
+    assert out["liked"].details["viewers"]["likes"] == 12000
