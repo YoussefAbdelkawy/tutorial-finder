@@ -1,12 +1,14 @@
 """FastAPI entry point. Run with: uvicorn app.main:app --reload (from backend/)."""
 import asyncio
+import json
 import logging
-from collections.abc import AsyncIterator, Iterator
+from collections.abc import AsyncIterator, Callable, Iterator
 from contextlib import asynccontextmanager
 from pathlib import Path
 
 import httpx
 from fastapi import Depends, FastAPI, HTTPException, Query
+from fastapi.responses import StreamingResponse
 from fastapi.staticfiles import StaticFiles
 from sqlalchemy.orm import Session
 
@@ -46,6 +48,19 @@ def get_db() -> Iterator[Session]:
 async def get_http() -> AsyncIterator[httpx.AsyncClient]:
     async with httpx.AsyncClient(follow_redirects=True) as client:
         yield client
+
+
+def get_session_maker() -> Callable[[], Session]:
+    """Makes a database session. The streaming search opens its own, because FastAPI closes
+    get_db()'s session as soon as the endpoint returns, before the stream is sent."""
+    from app.db import SessionLocal
+
+    return SessionLocal
+
+
+def get_http_maker() -> Callable[[], httpx.AsyncClient]:
+    """Makes the web client, for the same reason as get_session_maker."""
+    return lambda: httpx.AsyncClient(follow_redirects=True)
 
 
 def get_sources() -> None:
@@ -100,6 +115,54 @@ async def search(
     page = await find_videos(session, q.strip(), client=client, settings=s, sources=sources, embedder=embedder,
                              country=country, use_cache=not fresh, claude_client=claude_client)
     return page.to_dict()
+
+
+@app.get("/api/search/stream")
+async def search_stream(
+    q: str = Query(..., min_length=2, max_length=200, description="What you want to learn"),
+    country: str | None = Query(None, min_length=2, max_length=2, description="Hide videos blocked here, e.g. EG"),
+    fresh: bool = Query(False, description="Ignore saved results and search again"),
+    s: Settings = Depends(get_settings),
+    make_session=Depends(get_session_maker),
+    make_http=Depends(get_http_maker),
+    sources=Depends(get_sources),
+    embedder=Depends(get_relevance_embedder),
+    claude_client=Depends(get_claude_client),
+) -> StreamingResponse:
+    """The same search as /api/search, sent as one JSON page per line (NDJSON) as it gets better.
+
+    A new search first sends what the quick sources found ("final": false), usually within
+    about 3 s, then the full ranked list ("final": true). A saved search sends only the full list.
+    If the search fails, the last line is {"error": "..."}.
+    """
+    if len(q.strip()) < 2:
+        raise HTTPException(status_code=422, detail="Type at least 2 characters.")
+
+    async def lines() -> AsyncIterator[str]:
+        queue: asyncio.Queue = asyncio.Queue()
+
+        async def run() -> None:
+            try:
+                async with make_http() as client:
+                    with make_session() as session:
+                        page = await find_videos(
+                            session, q.strip(), client=client, settings=s, sources=sources, embedder=embedder,
+                            country=country, use_cache=not fresh, claude_client=claude_client,
+                            on_preview=lambda preview: queue.put(preview.to_dict()))
+                await queue.put(page.to_dict())
+            except Exception as error:  # noqa: BLE001 - tell the page instead of cutting the stream
+                log.exception("stream search %r failed", q)
+                await queue.put({"error": type(error).__name__})
+            await queue.put(None)
+
+        # If the browser leaves early the search still finishes and is saved, so asking again is instant.
+        task = asyncio.create_task(run())
+        while (item := await queue.get()) is not None:
+            yield json.dumps(item, default=str) + "\n"
+        await task
+
+    return StreamingResponse(lines(), media_type="application/x-ndjson",
+                             headers={"Cache-Control": "no-store", "X-Accel-Buffering": "no"})
 
 
 # The search page (plain HTML, CSS and JS). Mounted last so /api/... routes win.

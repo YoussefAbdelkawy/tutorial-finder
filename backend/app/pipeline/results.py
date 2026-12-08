@@ -18,6 +18,7 @@ Steps:
 import asyncio
 import logging
 import time
+from collections.abc import Awaitable, Callable
 from dataclasses import asdict, dataclass, field
 from datetime import UTC, datetime, timedelta
 
@@ -34,7 +35,7 @@ from app.comments import viewer_mentions
 from app.quality import apply_quality, from_lecture_list
 from app.ranker import MentionIn, VideoIn, rank
 from app.relevance import Embedder, keyword_relevance, score_videos, video_text
-from app.sources.base import Source
+from app.sources.base import RawMention, Source
 from app.transcripts import find_moments
 from app.votes import classify_vote
 from app.resources import is_resource_id, kind_of, resource_url
@@ -59,6 +60,7 @@ class ResultsPage:
     results: list[dict] = field(default_factory=list)
     sources: list[dict] = field(default_factory=list)  # which sources ran or were skipped, and why
     timings: dict[str, float] = field(default_factory=dict)  # seconds per step, to see what's slow
+    final: bool = True  # False: first results from the quick sources; the full list follows
 
     def to_dict(self) -> dict:
         return asdict(self)
@@ -174,7 +176,10 @@ async def find_videos(
     use_cache: bool = True,
     claude_client=None,
     transcript_fetcher=None,
+    on_preview: Callable[[ResultsPage], Awaitable[None]] | None = None,
 ) -> ResultsPage:
+    """on_preview, if given, gets a first ranking of what the quick sources found while
+    web and video search are still running (not saved, no comments or captions)."""
     query_fixed = normalise(query)
     if use_cache:
         cached = _recent_search(session, query_fixed, timedelta(seconds=settings.cache_ttl_seconds))
@@ -191,8 +196,18 @@ async def find_videos(
         timings[step] = round(now - clock, 2)
         clock = now
 
-    outcome = await run_search(session, query, client=client, settings=settings, sources=sources)
+    preview: asyncio.Future | None = None
+
+    def early(raw: list[RawMention]) -> None:
+        nonlocal preview
+        preview = asyncio.ensure_future(_send_preview(
+            on_preview, session, client, settings, query, query_fixed, raw, embedder, country))
+
+    outcome = await run_search(session, query, client=client, settings=settings, sources=sources,
+                               on_early=early if on_preview is not None else None)
     lap("sources")
+    if preview is not None:
+        await preview  # usually long done; its YouTube details are now saved, so the next step reuses them
     search = session.get(Search, outcome.search_id)
     mentions = list(session.scalars(
         select(Mention).join(SearchMention, SearchMention.mention_id == Mention.id)
@@ -284,6 +299,75 @@ async def find_videos(
     log.info("search %s %r: %d mentions, %d videos, %d ranked, seconds %s",
              search.id, query, len(mentions), len(ids), len(ranked), timings)
     return page
+
+
+async def _send_preview(
+    on_preview: Callable[[ResultsPage], Awaitable[None]],
+    session: Session,
+    client: httpx.AsyncClient,
+    settings: Settings,
+    query: str,
+    query_fixed: str,
+    raw: list[RawMention],
+    embedder: Embedder | None | bool,
+    country: str | None,
+) -> None:
+    """Rank the mentions found so far and hand them to on_preview. Never breaks the real search."""
+    start = time.perf_counter()
+    try:
+        topic = load_topics().detect(query_fixed)
+        ids = list(dict.fromkeys(m.video_id for m in raw))
+        videos: dict[str, Video] = {}
+        youtube_ids = [i for i in ids if not is_resource_id(i)]
+        if settings.youtube_api_key and youtube_ids:
+            try:
+                videos = await fetch_metadata(session, client, settings.youtube_api_key, youtube_ids)
+            except httpx.HTTPError:
+                videos = {}
+        titles = {m.video_id: m.title for m in raw if is_resource_id(m.video_id) and m.title}
+        for i in ids:  # not saved: the full search saves these rows
+            videos.setdefault(i, Video(video_id=i, status="ok", title=titles.get(i)))
+
+        snippets: dict[str, list[str]] = {}
+        urls: dict[str, list[str]] = {}
+        for m in raw:
+            snippets.setdefault(m.video_id, []).append(m.text_snippet or "")
+            urls.setdefault(m.video_id, []).append(m.url or "")
+        texts = [video_text(videos[i].title, videos[i].channel, snippets[i]) for i in ids]
+        # In a thread: the model works while web search keeps downloading pages.
+        scores = await asyncio.to_thread(score_videos, query_fixed, [videos[i].title for i in ids], texts, embedder)
+        meta = {i: (videos[i].title, videos[i].channel) for i in ids}
+        lecture_ids = {i for i in ids if from_lecture_list(urls.get(i, []))}
+        relevance = apply_quality(query_fixed, apply_build_intent(query_fixed, dict(zip(ids, scores)), meta), meta,
+                                  lecture_ids)
+        ranked = rank(
+            relevance,
+            [MentionIn(video_id=m.video_id, source=m.source, site=m.site, tier=m.tier, url=m.url,
+                       text=m.text_snippet or "", vote=classify_vote(m.text_snippet, m.source).vote,
+                       author=(m.author or m.site)[:128], upvotes=m.upvotes, posted_at=_aware(m.posted_at),
+                       start_s=m.start_s, owners=m.owners or []) for m in raw],
+            {i: VideoIn(i, title=v.title, duration_s=v.duration_s, published_at=_aware(v.published_at),
+                        status=v.status, channel=v.channel, view_count=v.view_count, channel_id=v.channel_id)
+             for i, v in videos.items()},
+            changes_fast=_changes_fast(topic.name),
+        )[:MAX_RESULTS]
+        cards = []
+        for position, r in enumerate(ranked, start=1):
+            video = videos[r.video_id]
+            if video.title and not is_watchable(video, country):
+                continue
+            row = SearchResult(video_id=r.video_id, rank=position, score=r.score, relevance=r.relevance,
+                               trust=r.trust, recommenders=r.recommenders, sites=r.sites, why=r.why, quotes=r.quotes,
+                               warnings=r.warnings, jump_to_s=r.jump_to_s if kind_of(r.video_id) == "video" else None)
+            card = _card(row, video)
+            if video.level is None or r.level != "unclear":
+                card["level"] = r.level
+            cards.append(card)
+        page = ResultsPage(0, query, query_fixed, topic.name, False, cards, [], final=False,
+                           timings={"preview": round(time.perf_counter() - start, 2)})
+        await on_preview(page)
+    except Exception as error:  # noqa: BLE001 - the full results still come
+        log.warning("preview skipped: %r", error)
 
 
 async def _no_moments() -> dict[str, int]:
