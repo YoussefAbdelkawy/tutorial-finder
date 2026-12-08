@@ -292,3 +292,17 @@ def test_one_line_on_a_huge_list_counts_less_than_on_a_short_one():
     small = m("s", author=None, site="github.com/small/list", tier=Tier.CURATED)
     out = {r.video_id: r for r in rank({**{f"b{i}": 0.8 for i in range(30)}, "s": 0.8}, [*big, small], {}, now=NOW)}
     assert out["b0"].trust == pytest.approx(out["s"].trust * 0.4)
+
+
+def test_one_bare_list_line_does_not_beat_a_video_viewers_say_helped():
+    # "Learn Python" repeats the search words, so it matches a bit better than the full course...
+    list_line = m("course:learnpython.org/", author=None, site="github.com/EbookFoundation/free-programming-books",
+                  tier=Tier.CURATED, vote="none", text="Learn Python")
+    viewers = [m("mosh", author=f"fan{i}", tier=Tier.VIEWER, site="YouTube comments", source="youtube_comments",
+                 text="finally understood python, thank you so much", upvotes=200) for i in range(5)]
+    article = m("mosh", author=None, site="realpython.com", tier=Tier.ARTICLE, vote="none")
+    videos = {"mosh": VideoIn("mosh", title="Python Full Course for Beginners", view_count=40_000_000),
+              "course:learnpython.org/": VideoIn("course:learnpython.org/", title="Learn Python")}
+    out = rank({"course:learnpython.org/": 0.95, "mosh": 0.6}, [list_line, article, *viewers], videos, now=NOW,
+               comments_read={"mosh": 100})
+    assert ids(out) == ["mosh", "course:learnpython.org/"]  # ...but one bare line is thin evidence
