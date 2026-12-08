@@ -294,6 +294,20 @@ def test_one_line_on_a_huge_list_counts_less_than_on_a_short_one():
     assert out["b0"].trust == pytest.approx(out["s"].trust * 0.4)
 
 
+def test_one_bare_list_line_does_not_beat_a_video_viewers_say_helped():
+    # "Learn Python" repeats the search words, so it matches a bit better than the full course...
+    # a list line is "for" because it's listed (votes.classify_vote), but says nothing about why
+    list_line = m("course:learnpython.org/", author=None, site="github.com/EbookFoundation/free-programming-books",
+                  tier=Tier.CURATED, vote="for", source="awesome_lists", text="Learn Python")
+    viewers = [m("mosh", author=f"fan{i}", tier=Tier.VIEWER, site="YouTube comments", source="youtube_comments",
+                 text="finally understood python, thank you so much", upvotes=200) for i in range(5)]
+    articles = [m("mosh", author=None, site=site, tier=Tier.ARTICLE, vote="none")  # 2 pages, as in the laptop check
+                for site in ("realpython.com", "learnwithpath.com")]
+    videos = {"mosh": VideoIn("mosh", title="Python Full Course for Beginners", view_count=40_000_000),
+              "course:learnpython.org/": VideoIn("course:learnpython.org/", title="Learn Python")}
+    out = rank({"course:learnpython.org/": 0.95, "mosh": 0.6}, [list_line, *articles, *viewers], videos, now=NOW,
+               comments_read={"mosh": 100})
+    assert ids(out) == ["mosh", "course:learnpython.org/"]  # ...but one bare line is thin evidence
 def test_likes_on_it_worked_comments_count_and_are_shown():
     def fans(video_id, likes):
         return [m(video_id, author=f"{video_id}{i}", tier=Tier.VIEWER, site="YouTube comments",
