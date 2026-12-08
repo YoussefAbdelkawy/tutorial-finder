@@ -51,7 +51,9 @@ VIEWER_FOR = re.compile(
     r".{0,60}\b(?:delicious|perfect|amazing|loved|so good|great|worked|turned out|came out|easy)|"
     r"thank you so much|thanks so much|thank you for (?:this|explaining|the|making|sharing this)|"
     r"(?:this |really |it )?helped (?:me|a lot|so much)|saved (?:me|my)|life ?saver|"
-    r"easy to follow|so easy to (?:make|follow|understand)|finally (?:understand|understood|got|learned|get it)|"
+    r"easy to follow|so easy to (?:make|follow|understand)|"
+    r"finally (?:understand|understood|got|learned|get it|able to|made|nailed|managed|succeeded|came to your)|"
+    r"explain(?:s|ed)? it (?:perfectly|so well|clearly|better)|(?:always|still) (?:work|works|come out|comes out)|"
     r"(?:it |everything )?(?:clicked|makes sense now)|"
     r"best (?:recipe|tutorial|explanation|video|guide|lesson|course)|highly recommend|"
     r"(?:learned|learnt) (?:more|so much)|better than my (?:teacher|professor|class|textbook)|"
@@ -59,7 +61,10 @@ VIEWER_FOR = re.compile(
     re.IGNORECASE,
 )
 VIEWER_AGAINST = re.compile(
-    r"\b(didn'?t work|did not work|doesn'?t work|not working|failed|confusing|too fast|hard to follow|"
+    # "failed" only about this video or what the viewer made from it: "lots of failed attempts until I found
+    # your channel" and "I always failed at baking until..." are about their past, which the video fixed
+    r"\b(didn'?t work|did not work|doesn'?t work|not working|(?:it|this|mine|recipe|bread|dough|loaf|method) failed|"
+    r"failed for me|confusing|too fast|hard to follow|"
     r"came out (?:bad|terrible|dry|burnt|flat|wrong)|turned out (?:bad|terrible|dry|burnt|flat)|"
     r"(?:missing|skipped) (?:a )?steps?|clickbait|waste of time|outdated|doesn'?t explain)",
     re.IGNORECASE,

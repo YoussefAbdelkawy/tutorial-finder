@@ -141,6 +141,11 @@ def test_a_long_story_is_quoted_from_where_it_says_it_worked():
         ("I always failed at bread. Followed this and it came out great", "for"),
         ("Thank you so much but it didn't work for me", "against"),  # ends unhappy
         ("This recipe has never failed me, made it ten times", "none"),  # "never failed" is no complaint
+        # "failed" about the viewer's past, which the video fixed (laptop check, Preppy Kitchen sourdough)
+        ("lots of failed attempts and lots of tears! I finally came to your channel and you explain it perfectly!!", "for"),
+        ("a novice baker who has failed at baking until I started watching your videos, they always come out great!", "for"),
+        ("recreating their recipes almost always failed. Your videos always work.", "for"),
+        ("My bread failed twice following this", "against"),
     ],
 )
 def test_a_comment_with_praise_and_a_complaint_counts_as_how_it_ends(text, vote):
