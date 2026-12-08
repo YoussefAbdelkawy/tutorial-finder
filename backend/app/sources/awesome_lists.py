@@ -5,7 +5,11 @@ lists are reviewed through pull requests, so a video on one is a strong,
 hand-picked recommendation (tier: curated).
 
 Each entry in the topic map's `awesome_lists` is either "owner/repo" (its
-README is read) or "owner/repo/path/to/file.md". Files are read from
+README is read) or "owner/repo/path/to/file.md".
+
+Books, courses, articles and repos on a list count as well as videos. A file
+whose path names what it lists ("books/...", "courses/...") makes every link
+on it that kind, so a free book hosted on someone's own site counts as a book. Files are read from
 raw.githubusercontent.com, which needs no key.
 
 A list can hold hundreds of videos on many subjects, so only lines that match
@@ -25,7 +29,8 @@ from app.cache import cached_fetch
 from app.sources.base import RawMention, Source, Tier
 from app.sources.text import has_word, query_words
 from app.topics import Topic
-from app.youtube_links import extract_youtube_links, watch_url
+from app.resources import find_links
+from app.youtube_links import watch_url
 
 log = logging.getLogger(__name__)
 
@@ -66,7 +71,10 @@ class AwesomeListsSource(Source):
                 log.warning("awesome_lists: skipped %s: %r", entry, result)
                 continue
             repo, path, text = result
-            mentions += self._mentions_from_file(repo, path, text, words)
+            found = self._mentions_from_file(repo, path, text, words, list_kind(path))
+            if not topic.tech:  # on a guitar list a repo is a tuner app, not something to learn from
+                found = [m for m in found if not m.video_id.startswith("repo:")]
+            mentions += found
         log.info("awesome_lists: %d mentions for %r from %s", len(mentions), query, lists)
         return mentions
 
@@ -91,7 +99,9 @@ class AwesomeListsSource(Source):
         data = await (cached_fetch(self.cache, self.name, {"url": url}, call) if self.cache else call())
         return data["text"]
 
-    def _mentions_from_file(self, repo: str, path: str, text: str, words: set[str]) -> list[RawMention]:
+    def _mentions_from_file(
+        self, repo: str, path: str, text: str, words: set[str], kind: str | None = None
+    ) -> list[RawMention]:
         headings: list[str] = []  # current heading at each level, e.g. ["Courses", "Python", "Django"]
         seen: set[str] = set()
         mentions = []
@@ -101,28 +111,38 @@ class AwesomeListsSource(Source):
                 level = len(heading.group(1))
                 headings = headings[: level - 1] + [""] * max(0, level - 1 - len(headings)) + [_clean(heading.group(2))]
                 continue
-            links = extract_youtube_links(line)
+            links = find_links(line, kind=kind)
             if not links:
                 continue
             section = " > ".join(h for h in headings if h)
             if not (has_word(line, words) or has_word(section, words)):
                 continue
-            for video_id, start_s in links:
-                if video_id in seen:  # the same video listed twice in one file counts once
-                    continue
-                seen.add(video_id)
+            for link in links:
+                if link.item_id in seen or link.item_id.split(":", 1)[-1] == f"github.com/{repo}".lower():
+                    continue  # the same item listed twice in one file counts once; the list's own repo isn't a pick
+                seen.add(link.item_id)
                 mentions.append(
                     RawMention(
-                        video_id=video_id,
+                        video_id=link.item_id,
                         source=self.name,
                         site=f"github.com/{repo}",
                         tier=self.tier,
                         url=BLOB_URL.format(repo=repo, path=path, line=number),
                         text_snippet=f"[{section}] {_clean(line)}"[:SNIPPET_CHARS],
-                        start_s=start_s,
+                        start_s=link.start_s,
+                        title=link.title,
                     )
                 )
         return mentions
+
+
+def list_kind(path: str) -> str | None:
+    """'books/free-programming-books-langs.md' -> 'book'; None when the path doesn't say."""
+    folders = path.lower().split("/")[:-1]
+    for folder, kind in (("books", "book"), ("courses", "course")):
+        if folder in folders:
+            return kind
+    return None
 
 
 async def _main(query: str) -> None:

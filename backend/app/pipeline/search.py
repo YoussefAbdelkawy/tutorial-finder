@@ -21,7 +21,7 @@ from sqlalchemy import select
 from sqlalchemy.orm import Session
 
 from app.config import Settings
-from app.models import Mention, Search, SearchMention
+from app.models import Mention, Search, SearchMention, Video
 from app.sources.awesome_lists import AwesomeListsSource
 from app.sources.base import RawMention, Source
 from app.sources.devto import DevToSource
@@ -31,6 +31,7 @@ from app.sources.stackexchange import StackExchangeSource
 from app.sources.videosearch import VideoSearchSource
 from app.sources.youtubesearch import YouTubeSearchSource
 from app.sources.websearch import WebSearchSource
+from app.resources import is_resource_id
 from app.spelling import fix_query
 from app.topics import load_topics
 from app.youtube_links import watch_url
@@ -149,9 +150,32 @@ def _save_mentions(session: Session, search: Search, mentions: list[RawMention])
         row.upvotes = raw.upvotes
         row.posted_at = raw.posted_at
         row.start_s = raw.start_s
+        row.owners = raw.owners or None
     session.flush()  # one flush gives every new row its id
     for mention_id in dict.fromkeys(row.id for row in used):
         session.add(SearchMention(search_id=search.id, mention_id=mention_id))
+    _save_resource_titles(session, mentions)
+
+
+def _save_resource_titles(session: Session, mentions: list[RawMention]) -> None:
+    """Books, courses, articles and repos get no details from YouTube: their title is the words they were linked with.
+
+    The first title seen is kept; a later search only fills one in where we had none.
+    """
+    titles: dict[str, str | None] = {}
+    for raw in mentions:
+        if is_resource_id(raw.video_id) and not titles.get(raw.video_id):
+            titles[raw.video_id] = raw.title
+    if not titles:
+        return
+    rows = {v.video_id: v for v in session.scalars(select(Video).where(Video.video_id.in_(list(titles))))}
+    for item_id, title in titles.items():
+        row = rows.get(item_id)
+        if row is None:
+            session.add(Video(video_id=item_id, status="ok", title=title))
+        elif not row.title and title:
+            row.title = title
+    session.flush()
 
 async def _main(query: str) -> None:
     """Live check (needs Postgres running and migrated):

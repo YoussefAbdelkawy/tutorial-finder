@@ -83,6 +83,20 @@ def test_returns_article_and_forum_mentions():
     ]
 
 
+BOOK_HTML = """<p>Prefer reading? The best beginner book is
+<a href="https://www.amazon.com/Python-Crash-Course-3rd-Ed/dp/1718502702/ref=x">Python Crash Course</a>.
+Our own <a href="https://realpython.com/blog/python-first-steps-guide/">first steps guide</a> is free too.</p>"""
+
+
+def test_books_on_a_page_count_with_their_name_and_nearby_text_but_not_its_own_posts(monkeypatch):
+    monkeypatch.setitem(globals(), "REALPYTHON_HTML", REALPYTHON_HTML + BOOK_HTML)
+    books = [m for m in run(TAVILY) if ":" in m.video_id]
+    assert [(m.video_id, m.title, m.site) for m in books] == [
+        ("book:amazon.com/dp/1718502702", "Python Crash Course", "realpython.com"),
+    ]
+    assert "best beginner book" in books[0].text_snippet
+
+
 def test_page_mentions_keep_start_time_and_nearby_text():
     first = run(TAVILY)[0]
     assert first.start_s == 60
@@ -164,7 +178,7 @@ def test_sends_three_phrasings_and_reads_each_page_once():
     run(TAVILY, seen=seen)
     queries = sorted(json.loads(r.content)["query"] for r in seen if r.method == "POST")
     assert queries == [
-        "best youtube videos to learn learn python",
+        "best resources to learn python books courses videos",
         "learn python youtube reddit",
         "learn python youtube tutorial recommended",
     ]
@@ -369,3 +383,9 @@ def test_pages_download_while_slower_phrasings_are_still_searching(monkeypatch):
     assert time.perf_counter() - start < 1.4  # 1.0 s search + 0.1 s, not 1.0 + 0.5
     assert min(started.values()) - start < 0.5  # first pages started before the slow phrasing answered
     assert "rfscVS0vtbw" in ids  # its page finished while the slow phrasing was still running
+
+
+def test_page_owner_travels_with_its_mentions(monkeypatch):
+    monkeypatch.setitem(globals(), "REALPYTHON_HTML", '<meta property="og:site_name" content="Real Python">' + REALPYTHON_HTML)
+    first = run(TAVILY)[0]
+    assert first.site == "realpython.com" and first.owners == ["Real Python"]
