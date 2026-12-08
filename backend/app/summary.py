@@ -4,7 +4,11 @@ So people can decide before they click:
   1. Chapters, when the creator listed them ("0:00 Intro", "2:15 Mixing the dough"):
      each becomes a bullet with its start time, so the card can link to it.
   2. Otherwise a list the creator wrote (ingredients, steps, "- topic" lines).
-  3. Otherwise the first sentences of the description.
+  3. Otherwise the first sentences of the description that say what's in it.
+     Sales talk ("a luscious cream cheese frosting", "just plain delicious")
+     is skipped unless the sentence also says what the video teaches, and a
+     description that is a pasted transcript gives no bullets at all: none is
+     better than one that tells you nothing.
 Links, hashtags, self-promotion ("subscribe", "follow me", "affiliate",
 "sponsored", social handles), disclaimers, keyword lists ("No Sugar | No Oil |
 Gluten-Free") and lines that just repeat the title are left out. A description with nothing useful
@@ -29,6 +33,28 @@ PROMO = re.compile(
 NOT_CONTENT = re.compile(
     r"(disclaimer|not (intended as |provide |a substitute for )?(professional|medical|financial|legal) advice|"
     r"copyright|all rights reserved|fair use|for (informational|educational) purposes)",
+    re.IGNORECASE,
+)
+# A sentence that says what the video teaches or covers.
+CONTENT_CUES = re.compile(
+    r"\b(in this (?:video|tutorial|lesson|class|course|episode|guide)|"
+    r"(?:you|we)(?:'ll| will| are going to|'re going to) (?:learn|see|make|cover|go over|look at|build|draw|discover|walk)|"
+    r"(?:i|we)(?:'ll| will|'m going to| am going to) (?:show|teach|walk|explain|cover|go over|demonstrate|break down)|"
+    r"(?:i|we) (?:show|teach|explain|cover|demonstrate|walk you|break down)|"
+    r"learn (?:how|to|the|about)|how to|step[- ]by[- ]step|covers?|covering|including|techniques?|tips? (?:for|on)|"
+    r"basics of|fundamentals|explained|walkthrough|tutorial|lesson)\b",
+    re.IGNORECASE,
+)
+SALES_TALK = re.compile(
+    r"\b(i love|you(?:'ll| will) love|my (?:favou?rite|go-to)|luscious|delicious|yummy|irresistible|amazing|"
+    r"incredible|perfect|heavenly|mouth-?watering|decadent|to die for|so good|the best|ever|awesome|"
+    r"beautiful|gorgeous|stunning|insanely|ultimate|must[- ]try|game[- ]changer)\b",
+    re.IGNORECASE,
+)
+MAX_SENTENCE_WORDS = 45  # longer "sentences" are a pasted transcript with no punctuation
+TRANSCRIPT_WORDS = 250  # prose this long with no line breaks is a transcript, not a description
+LEAD_IN = re.compile(
+    r"^(?:hi|hey|hello)[^.!?]{0,40}[.!?,]\s*|^(?:so,?\s+)?(?:in (?:this|today's) (?:video|tutorial|lesson|class|episode),?\s+)",
     re.IGNORECASE,
 )
 SKIP_CHAPTERS = re.compile(r"^(intro(duction)?|outro|end( screen)?|ending|thanks for watching)\b", re.IGNORECASE)
@@ -77,6 +103,18 @@ def summarize(description: str | None, title: str | None = None) -> list[dict]:
     if len(items) >= 3:
         return [{"text": _short(item), "at": None} for item in items[:MAX_BULLETS]]
 
-    prose = " ".join(line.strip() for line in lines if not PROMO.search(line))
-    sentences = [s for s in re.split(r"(?<=[.!?])\s+", prose) if len(s.split()) >= 4]
-    return [{"text": _short(s), "at": None} for s in sentences[:SENTENCES]]
+    prose_lines = [line.strip() for line in lines if not PROMO.search(line)]
+    prose = " ".join(prose_lines)
+    if len(prose_lines) <= 2 and len(prose.split()) > TRANSCRIPT_WORDS:
+        return []  # one huge paragraph: a transcript pasted in, not a summary
+    split = [s for s in re.split(r"(?<=[.!?])\s+", prose) if 4 <= len(s.split()) <= MAX_SENTENCE_WORDS]
+    # what it covers stays; sales talk ("luscious", "just plain delicious", "you'll love") goes,
+    # unless the same sentence also says what it teaches
+    sentences = [s for s in split if CONTENT_CUES.search(s) or not SALES_TALK.search(s)]
+    return [{"text": _short(_tidy(s)), "at": None} for s in sentences[:SENTENCES]]
+
+
+def _tidy(sentence: str) -> str:
+    """'In this video, I show you how to...' -> 'I show you how to...'."""
+    out = LEAD_IN.sub("", sentence.strip())
+    return out[:1].upper() + out[1:] if out else sentence
