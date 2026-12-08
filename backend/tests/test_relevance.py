@@ -61,7 +61,7 @@ def fake_sentence_transformers(monkeypatch):
     loads = []
 
     class FakeModel:
-        def __init__(self, name, device):
+        def __init__(self, name, device, local_files_only=False):
             loads.append(name)
 
     monkeypatch.setitem(sys.modules, "sentence_transformers", types.SimpleNamespace(SentenceTransformer=FakeModel))
@@ -77,8 +77,40 @@ def test_model_loads_once(fake_sentence_transformers):
     assert fake_sentence_transformers == ["sentence-transformers/all-MiniLM-L6-v2"]
 
 
+@pytest.fixture
+def model_on_disk(monkeypatch):
+    """A fake model that is either already downloaded or not; records how each load asked for it."""
+    asked = []
+    state = {"downloaded": True}
+
+    class FakeModel:
+        def __init__(self, name, device, local_files_only=False):
+            asked.append("disk only" if local_files_only else "may download")
+            if local_files_only and not state["downloaded"]:
+                raise OSError("not in the local cache")
+
+    monkeypatch.setitem(sys.modules, "sentence_transformers", types.SimpleNamespace(SentenceTransformer=FakeModel))
+    monkeypatch.setattr(relevance, "get_settings", lambda: Settings(_env_file=None))
+    get_embedder.cache_clear()
+    yield asked, state
+    get_embedder.cache_clear()
+
+
+def test_downloaded_model_loads_from_disk_without_asking_the_web(model_on_disk):
+    asked, _ = model_on_disk
+    assert get_embedder() is not None
+    assert asked == ["disk only"]
+
+
+def test_model_not_downloaded_yet_is_downloaded(model_on_disk):
+    asked, state = model_on_disk
+    state["downloaded"] = False
+    assert get_embedder() is not None
+    assert asked == ["disk only", "may download"]
+
+
 def test_falls_back_when_model_cant_load(monkeypatch):
-    def broken(name, device):
+    def broken(name, device, local_files_only=False):
         raise OSError("offline")
 
     monkeypatch.setitem(sys.modules, "sentence_transformers", types.SimpleNamespace(SentenceTransformer=broken))
