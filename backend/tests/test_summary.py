@@ -96,3 +96,9 @@ def test_bulleted_chapters_lose_their_bullet_and_generic_ones_are_skipped():
 
 def test_one_word_lists_are_not_a_summary():
     assert summarize("Materials:\n- Pencil\n- Eraser\n- Paper") == []
+
+
+def test_chapters_written_on_one_line_are_still_chapters():
+    out = summarize("Timestamps: 00:26 - Intro 01:15 - Sourdough Starter 04:15 - Mixing Dough 06:26 - Shaping Dough")
+    assert out == [{"text": "Sourdough Starter", "at": 75}, {"text": "Mixing Dough", "at": 255},
+                   {"text": "Shaping Dough", "at": 386}]
