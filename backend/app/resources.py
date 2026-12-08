@@ -99,6 +99,8 @@ def classify(url: str) -> Resource | None:
     if parts.scheme not in ("http", "https", ""):
         return None
     host, segs = _host(parts.netloc), _seg(parts.path)
+    if "." not in host or re.fullmatch(r"[\d.]+", host):
+        return None  # "localhost" or an IP: a link the page's builder left in, not a public resource
     found = (
         _repo(host, segs) or _book(host, segs, parts) or _course(host, segs) or _article(host, segs)
     )
@@ -263,6 +265,8 @@ def _any_link(url: str, kind: str) -> Resource | None:
     except ValueError:
         return None
     host, segs = _host(parts.netloc), _seg(parts.path)
+    if "." not in host or re.fullmatch(r"[\d.]+", host):
+        return None  # "localhost" or an IP: a link the page's builder left in, not a public resource
     if parts.scheme not in ("http", "https") or "." not in host or host in ("youtube.com", "youtu.be"):
         return None
     if segs and re.search(r"\.(png|jpe?g|gif|svg|webp)$", segs[-1], re.IGNORECASE):

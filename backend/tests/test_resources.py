@@ -38,6 +38,8 @@ def test_classify(url, rid, title):
 
 
 @pytest.mark.parametrize("url", [
+    "http://localhost/tutorial/how-to-git-revert-a-commit-example",  # a builder's link left in a page
+    "http://127.0.0.1:8000/blog/my-first-post-here",
     "https://www.amazon.com/",  # home page
     "https://www.amazon.com/s?k=python+books",  # a search
     "https://github.com/topics/python",
