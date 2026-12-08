@@ -176,7 +176,7 @@ button { font: inherit; color: inherit; }
 .facts { display: flex; flex-wrap: wrap; align-items: center; gap: .3rem .9rem; margin: .4rem 0 0; color: var(--muted); font-size: .925rem; font-variant-numeric: tabular-nums; }
 .tag { color: var(--ink); font-weight: 700; font-size: .875rem; }
 
-.why { margin: .7rem 0 0; font-weight: 700; color: var(--ink); }
+.why { margin: .7rem 0 0; font-weight: 700; color: var(--ink); overflow-wrap: anywhere; }
 .why mark {
   color: var(--marker-ink);
   background: linear-gradient(100deg, transparent .2em, var(--marker) .2em, var(--marker) calc(100% - .2em), transparent calc(100% - .2em));
@@ -187,7 +187,7 @@ button { font: inherit; color: inherit; }
 .why.weak mark { background: none; color: inherit; padding: 0; }
 
 .quotes, .warnings { list-style: none; margin: .65rem 0 0; padding: 0; display: grid; gap: .5rem; }
-.quote, .warning { font-size: .95rem; color: var(--muted); padding-left: .85rem; border-left: 3px solid var(--line); max-width: 44rem; }
+.quote, .warning { overflow-wrap: anywhere; font-size: .95rem; color: var(--muted); padding-left: .85rem; border-left: 3px solid var(--line); max-width: 44rem; }
 .quote q { color: var(--ink); }
 .warning { border-left-color: var(--warn); }
 .warning q { color: var(--warn); font-weight: 700; }
@@ -237,6 +237,7 @@ button { font: inherit; color: inherit; }
   .cover-title { font-size: .8rem; -webkit-line-clamp: 3; }
   .cover-host { display: none; }
   .pic-book { padding: .3rem 0; }
+  [data-kind="repo"] .pic { object-fit: contain; background: #fff; }
   .ask-row { box-shadow: 4px 4px 0 var(--marker); }
   .ask button[type="submit"] { padding: 0 1.1rem; }
   .title { font-size: 1.2rem; }
