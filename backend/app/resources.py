@@ -272,7 +272,8 @@ _SENTENCE_WORDS = re.compile(r"\b(here|this|these|click|check out|read more|my|o
 
 def _reads_like_a_sentence(label: str) -> bool:
     """'beginner guide to buying a guitar here' is part of a sentence, not the item's name."""
-    return label[:1].islower() or bool(_SENTENCE_WORDS.search(label))
+    lowercase_phrase = label[:1].islower() and len(label.split()) >= 2  # "rustlings" alone is a name
+    return lowercase_phrase or bool(_SENTENCE_WORDS.search(label))
 
 
 def find_resources(text: str | None, *, skip_host: str | None = None, kind: str | None = None) -> list[Resource]:
