@@ -119,21 +119,71 @@ function said(item, cls) {
   return li;
 }
 
+// Where a result's picture can come from, best first. YouTube gives videos one; for the rest we
+// ask the site that hosts them (GitHub's preview card, the book cover by ISBN) before drawing a cover.
+function pictures(result, type) {
+  const id = result.video_id || "";
+  const found = [];
+  if (result.thumbnail_url) found.push(result.thumbnail_url);
+  if (type === "video" && /^[\w-]{11}$/.test(id)) found.push(`https://i.ytimg.com/vi/${id}/hqdefault.jpg`);
+  let m = id.match(/^repo:github\.com\/([\w.-]+)\/([\w.-]+)$/);
+  if (m) found.push(`https://opengraph.githubassets.com/1/${m[1]}/${m[2]}`);
+  m = id.match(/^book:amazon\.com\/dp\/([0-9X]{10})$/i); // an ASIN made of digits is the book's ISBN-10
+  if (m) found.push(`https://covers.openlibrary.org/b/isbn/${m[1]}-M.jpg?default=false`);
+  if (m || /^book:amazon\.com\/dp\/(\w{10})$/i.test(id)) {
+    found.push(`https://images-na.ssl-images-amazon.com/images/P/${id.split("/").pop()}.01.L.jpg`);
+  }
+  m = id.match(/^book:openlibrary\.org\/works\/(OL\w+W)$/);
+  if (m) found.push(`https://covers.openlibrary.org/w/olid/${m[1]}-M.jpg?default=false`);
+  return found;
+}
+
+// Show the first picture that loads. If none does, keep a drawn cover: the site's icon, the
+// title and the site name, so no card is left with an empty grey box.
+function picture(thumb, result, type) {
+  const url = result.url || "";
+  const site = host(url);
+  const cover = document.createElement("span");
+  cover.className = `cover cover-${type}`;
+  const icon = document.createElement("img");
+  icon.className = "fav";
+  icon.alt = "";
+  icon.loading = "lazy";
+  icon.src = `https://www.google.com/s2/favicons?domain=${encodeURIComponent(site)}&sz=64`;
+  icon.addEventListener("error", () => icon.remove());
+  const name = document.createElement("span");
+  name.className = "cover-title";
+  name.textContent = result.title || site;
+  const from = document.createElement("span");
+  from.className = "cover-host";
+  from.textContent = `${KINDS[type]?.[0] || "Link"} on ${site}`;
+  cover.append(icon, name, from);
+  thumb.append(cover);
+  const queue = pictures(result, type);
+  const next = () => {
+    const src = queue.shift();
+    if (!src) return;
+    const img = new Image();
+    img.alt = "";
+    img.decoding = "async";
+    img.addEventListener("load", () => {
+      if (img.naturalWidth < 10) return next(); // Amazon answers a missing cover with a 1x1 pixel
+      img.className = type === "book" ? "pic pic-book" : "pic";
+      thumb.classList.add("has-pic");
+      thumb.append(img);
+    });
+    img.addEventListener("error", next);
+    img.src = src;
+  };
+  next();
+}
+
 function card(result) {
   const node = template.content.firstElementChild.cloneNode(true);
   const url = link(result);
   node.querySelector(".thumb").href = url;
-  const img = node.querySelector("img");
   const type = kindOf(result);
-  if (result.thumbnail_url) img.src = result.thumbnail_url;
-  else img.remove();
-  if (!isVideo(result)) {
-    node.classList.add("resource");
-    const label = document.createElement("span"); // no picture: the thumbnail space says what it is
-    label.className = "thumb-kind";
-    label.textContent = KINDS[type]?.[0] || "Link";
-    node.querySelector(".thumb").append(label);
-  }
+  picture(node.querySelector(".thumb"), result, type);
   const a = node.querySelector(".title a");
   a.href = url;
   a.textContent = result.title || (isVideo(result) ? (result.is_playlist ? "YouTube playlist" : "YouTube video") : host(url));
