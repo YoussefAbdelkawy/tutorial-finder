@@ -26,6 +26,7 @@ from app.sources.awesome_lists import AwesomeListsSource
 from app.sources.base import RawMention, Source
 from app.sources.devto import DevToSource
 from app.sources.discourse import DiscourseSource
+from app.sources.github_lists import GitHubListsSource
 from app.sources.hackernews import HackerNewsSource
 from app.sources.stackexchange import StackExchangeSource
 from app.sources.videosearch import VideoSearchSource
@@ -55,6 +56,7 @@ def build_sources(client: httpx.AsyncClient, settings: Settings, cache: Session 
     """Every source we have. Reddit joins here once its API access is approved."""
     return [
         AwesomeListsSource(client, cache),
+        GitHubListsSource(client, settings, cache),
         HackerNewsSource(client, cache),
         StackExchangeSource(client, key=settings.stackexchange_key or None, cache=cache),
         DiscourseSource(client, cache),
