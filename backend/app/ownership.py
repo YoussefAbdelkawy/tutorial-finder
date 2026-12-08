@@ -56,6 +56,13 @@ _LD_RE = re.compile(r"<script\b[^>]*application/ld\+json[^>]*>(.*?)</script\s*>"
 _OWNER_META = {"author", "og:site_name", "article:author", "twitter:creator", "application-name", "parsely-author",
                "sailthru.author", "dc.creator", "byl", "cxenseparse:author", "article:author_name"}
 _AUTHOR_LINK_RE = re.compile(r"""<a\b[^>]*\brel=["'][^"']*\bauthor\b[^"']*["'][^>]*>(.*?)</a\s*>""", re.IGNORECASE | re.S)
+# "independently owned & operated by <a href=youtube.com/@cameronmcnz>": the site says the channel runs it.
+# Read from the raw page, scripts included (one site puts it in a banner script).
+_RUN_BY_CHANNEL_RE = re.compile(
+    r"\b(?:owned|operated|run|created|founded|maintained|made|built|written|hosted)\s+by\b.{0,120}?"
+    r"youtube\.com/(@[\w.-]{3,}|channel/UC[\w-]{22})",
+    re.IGNORECASE | re.S,
+)
 _FOOTER_RE = re.compile(r"<footer\b[^>]*>(.*?)</footer\s*>", re.IGNORECASE | re.S)
 _COPYRIGHT_RE = re.compile(r"""<[^>]+class=["'][^"']*\bcopyright\b[^"']*["'][^>]*>(.*?)</""", re.IGNORECASE | re.S)
 FOOTER_PREFIX = "text:"  # an owners entry holding footer text, matched by the channel's full name
@@ -122,6 +129,8 @@ def page_owners(markup: str | None) -> list[str]:
             owners.append(name)
     for block in _LD_RE.findall(markup):
         owners += _ld_owners(block)
+    for handle in _RUN_BY_CHANNEL_RE.findall(html.unescape(markup))[:2]:
+        owners.append(handle.removeprefix("channel/"))  # "@cameronmcnz" or "UC..."
     for inner in _FOOTER_RE.findall(markup)[-1:] + _COPYRIGHT_RE.findall(markup)[:1]:
         text = re.sub(r"\s+", " ", html.unescape(re.sub(r"<[^>]+>", " ", inner))).strip()
         for start in range(0, min(len(text), FOOTER_CHARS * 3), FOOTER_CHARS - 20):  # overlapping, so no name is cut
@@ -199,8 +208,11 @@ def named_in_about(site: str | None, owners, about: str | None) -> bool:
     if host and host.split(".")[0] not in _PLATFORMS and "." in host:
         if re.search(rf"(?<![\w.-]){re.escape(host)}(?![\w-])", about):
             return True
+    words = about.split()
     for owner in owners or ():
-        if owner.startswith(FOOTER_PREFIX):
+        if owner.startswith("@") and owner.lower() in words[:1]:  # about starts with the channel's own @handle
+            return True
+        if owner.startswith(FOOTER_PREFIX) or owner.startswith("@"):
             continue
         name = re.sub(r"\s+", " ", owner).strip().lower()
         squashed = _squash(name)
