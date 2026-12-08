@@ -70,3 +70,19 @@ def test_a_site_whose_footer_names_the_channel_is_its_own():
     assert is_self_promotion("theserverside.com", None, owners, "Cameron McKenzie", "UC" + "c" * 22)
     assert not is_self_promotion("theserverside.com", None, owners, "Eye on Tech", "UC" + "e" * 22)
     assert not is_self_promotion("theserverside.com", None, owners, "Informa", "UC" + "s" * 22)  # too short a name
+
+
+BANNER = """<html><meta property="og:site_name" content="TheServerSide.com Java, AI, Spring"><body><article>Undo</article>
+<script>const messages = ["TheServerSide.com is not affiliated with Informa TechTarget.",
+"This site is independently owned &amp; operated by " + "<a href=\\"https://www.youtube.com/@cameronmcnz\\">" + "Cameron McKenzie.</a>"];
+</script><p>Watch <a href="https://www.youtube.com/@eyeontech">Eye on Tech</a> too.</p></body></html>"""
+
+
+def test_a_site_that_says_the_channel_runs_it_is_its_own():
+    from app.ownership import page_owners
+    owners = page_owners(BANNER)
+    assert "@cameronmcnz" in owners
+    cameron = "@cameronmcnz the cameron mckenzie developer's channel"
+    assert is_self_promotion("theserverside.com", None, owners, "Cameron McKenzie", "UC" + "c" * 22, cameron)
+    # a plain link to another channel in the article doesn't make the site theirs
+    assert not is_self_promotion("theserverside.com", None, owners, "Eye on Tech", "UC" + "e" * 22, EYE_ON_TECH)

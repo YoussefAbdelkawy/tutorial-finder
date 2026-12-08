@@ -23,6 +23,9 @@ BULLET_CHARS = 90
 SENTENCES = 2
 
 TIMESTAMP = re.compile(r"^[^\w\[(]*[\[(]?((?:\d{1,2}:)?\d{1,2}:\d{2})[\])]?\s*[-–—:|.)]*\s*(.+?)\s*$")
+INLINE_CHAPTER = re.compile(
+    r"(?<![\d:])((?:\d{1,2}:)?\d{1,2}:\d{2})(?![\d:])\s*[-–—:|.)]*\s*([^\d\s][^\n]*?)\s*(?=[-–—|•]?\s*(?:\d{1,2}:)?\d{1,2}:\d{2}(?![\d:])|$)"
+)
 LIST_ITEM = re.compile(r"^\s*(?:[-•*▪►✔✅]|\d{1,2}[.)])\s+(.+?)\s*$")
 PROMO = re.compile(
     r"(https?://|www\.|@\w|#\w|subscrib|follow (me|us)|instagram|tiktok|facebook|twitter|patreon|discord|"
@@ -76,6 +79,7 @@ def _seconds(stamp: str) -> int:
 
 
 def _short(text: str) -> str:
+    text = re.sub(r"^\W*(?:\d{1,2}:)?\d{1,2}:\d{2}\W*", "", text)  # a time is shown as the bullet's link, not its text
     text = re.sub(r"\s+", " ", text).strip(" -–—:|")
     return text if len(text) <= BULLET_CHARS else text[: BULLET_CHARS - 1].rsplit(" ", 1)[0] + "…"
 
@@ -108,6 +112,9 @@ def summarize(description: str | None, title: str | None = None) -> list[dict]:
         match = TIMESTAMP.match(line)
         if match and not PROMO.search(match.group(2)):
             chapters.append({"text": _short(match.group(2)), "at": _seconds(match.group(1))})
+    if len(chapters) < MIN_CHAPTERS:  # chapters on one line, or after a label: "Timestamps: 0:26 - Intro 1:15 - ..."
+        chapters = [{"text": _short(m.group(2)), "at": _seconds(m.group(1))} for line in lines
+                    for m in INLINE_CHAPTER.finditer(line) if not PROMO.search(m.group(2))]
     if len(chapters) >= MIN_CHAPTERS:
         useful = [c for c in chapters if not SKIP_CHAPTERS.match(c["text"])]
         return useful[:MAX_BULLETS]
