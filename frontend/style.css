@@ -135,6 +135,8 @@ a { color: inherit; }
 .quote q, .warning q { color: var(--ink); font-style: italic; }
 .warning { border-left-color: var(--warn); }
 .warning q { color: var(--warn); font-style: normal; font-weight: 700; }
+.more { margin: .45rem 0 0; font-size: .95rem; }
+.more > summary { cursor: pointer; color: var(--muted); width: fit-content; }
 .kind { font-size: .85rem; border: 1px solid var(--line); border-radius: 4px; padding: 0 .35rem; margin-left: .4rem; color: var(--muted); font-weight: 400; white-space: nowrap; }
 
 @media (max-width: 34rem) {

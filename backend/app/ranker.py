@@ -60,6 +60,7 @@ MIN_RELEVANCE = 0.35  # below this the video is about something else
 RELATIVE_RELEVANCE = 0.5  # and below this share of the best match, it's a weak match next to real ones
 MAX_QUOTES = 2
 MAX_WARNINGS = 2
+MORE_QUOTES = 8  # quotes past the first few, behind "more of what people said" on the card
 QUOTE_CHARS = 220
 REUPLOAD_SECONDS = 5  # durations this close count as the same video
 MIN_VIEWER_WARNINGS = 2  # one unhappy commenter isn't a warning; two or more are shown
@@ -112,6 +113,7 @@ class Ranked:
     warnings: list[dict] = field(default_factory=list)
     merged_ids: list[str] = field(default_factory=list)
     jump_to_s: int | None = None  # the moment most recommenders linked to, if any
+    details: dict = field(default_factory=dict)  # viewer counts and the quotes past the first few
 
 
 def age_factor(when: datetime | None, now: datetime, floor: float, half_life: float = HALF_LIFE_YEARS) -> float:
@@ -184,13 +186,19 @@ def _quote(m: MentionIn) -> dict:
 
 
 def _why(people: int, pages: int, sites: list[str], curated: bool, warnings: int, popular: bool = False,
-         viewers: int = 0) -> str:
+         viewers: int = 0, read: int | None = None, problems: int = 0) -> str:
     """people: named posters (Reddit, Stack Exchange...); pages: web pages, which have no author;
-    viewers: commenters on the video who say it worked or helped."""
+    viewers: commenters on the video who say it worked or helped, out of `read` comments read;
+    problems: commenters who say it didn't work for them."""
     why = _why_community(people, pages, sites, curated, warnings, popular)
-    if not viewers:
+    if not viewers and not (read and problems):
         return why
-    said = f"{viewers} viewer{'s' if viewers > 1 else ''} say{'s' if viewers == 1 else ''} it worked or helped"
+    if read:  # say how big the sample was: 8 of 100, not "8 viewers" as if that were everyone
+        said = f"{viewers} of {read} comments read say it worked or helped"
+        if problems:
+            said += f", {problems} had problems"
+    else:
+        said = f"{viewers} viewer{'s' if viewers > 1 else ''} say{'s' if viewers == 1 else ''} it worked or helped"
     if why.startswith("Matches your search"):
         return said[0].upper() + said[1:]
     if why.startswith("No recommendations"):
@@ -238,6 +246,7 @@ def rank(
     now: datetime | None = None,
     levels: dict[str, str] | None = None,  # levels decided elsewhere (Claude mode) win over the rules
     changes_fast: bool = True,  # False for topics where old videos stay good (cooking, music...)
+    comments_read: dict[str, int] | None = None,  # how many YouTube comments were read per video
 ) -> list[Ranked]:
     now = now or datetime.now(UTC)
     # The video's own maker linking it is promotion: a candidate, not a recommendation.
@@ -284,8 +293,9 @@ def rank(
 
         fans = [m for m in people.values() if m.vote != "against" and Tier(m.tier).recommends]
         critics = [m for m in people.values() if m.vote == "against" and Tier(m.tier).recommends]
-        if sum(m.tier == Tier.VIEWER for m in critics) < MIN_VIEWER_WARNINGS:
-            critics = [m for m in critics if m.tier != Tier.VIEWER]
+        viewer_critics = [m for m in critics if m.tier == Tier.VIEWER]
+        if len(viewer_critics) < MIN_VIEWER_WARNINGS:
+            critics = [m for m in critics if m.tier != Tier.VIEWER]  # one unhappy viewer isn't a warning...
         site_counts: dict[str, int] = defaultdict(int)
         for m in fans:
             site_counts[m.site] += 1
@@ -293,6 +303,14 @@ def rank(
         best_first = sorted(fans, key=lambda m: (m.vote != "for", m.tier, -(m.upvotes or 0)))
         quotes = [_quote(m) for m in best_first if m.text.strip()][:MAX_QUOTES]
         warnings = [_quote(m) for m in critics if m.text.strip()][:MAX_WARNINGS]
+        shown = {q["url"] for q in quotes + warnings}
+        # ...but every complaint is still listed with the rest of what people said, so nothing is hidden
+        more = [_quote(m) | {"tone": "against" if m.vote == "against" else "for"}
+                for m in sorted(critics + viewer_critics, key=lambda m: m.tier) + best_first
+                if m.text.strip() and _quote(m)["url"] not in shown]
+        more = list({q["url"]: q for q in more}.values())[:MORE_QUOTES]
+        viewers_for = sum(1 for m in fans if m.tier == Tier.VIEWER and m.vote == "for")
+        read = sum((comments_read or {}).get(g, 0) for g in group) or None
         recommenders = len(fans)  # sharing a link without comment still counts
         curated = any(m.tier == Tier.CURATED for m in fans)
 
@@ -312,12 +330,15 @@ def rank(
                 why=_why(sum(1 for m in fans if not _is_page(m) and m.tier != Tier.VIEWER),
                          sum(1 for m in fans if _is_page(m) and m.tier != Tier.VIEWER),
                          [s for s in sites if s != VIEWER_SITE], curated, len(critics),
-                         popular=(views or 0) >= POPULAR_VIEWS, viewers=sum(1 for m in fans if m.tier == Tier.VIEWER)),
+                         popular=(views or 0) >= POPULAR_VIEWS, viewers=viewers_for, read=read,
+                         problems=len(viewer_critics)),
                 level=(levels or {}).get(vid) or detect_level(video.title if video else None, [m.text for m in ms]),
                 quotes=quotes,
                 warnings=warnings,
                 merged_ids=group[1:],
                 jump_to_s=jump_point(m for m in ms if m.vote != "against" and m.video_id == vid),
+                details={"viewers": {"for": viewers_for, "against": len(viewer_critics), "read": read},
+                         "more_quotes": more},
             )
         )
     results.sort(key=lambda r: (-r.score, -r.recommenders, r.video_id))

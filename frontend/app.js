@@ -90,14 +90,16 @@ function clock(seconds) {
 }
 
 // 1234 -> "1.2K views", 1900000 -> "1.9M views"
-function views(count) {
+function views(count, noun = "view") {
   const short = new Intl.NumberFormat("en", { notation: "compact", maximumFractionDigits: 1 }).format(count);
-  return `${short} view${count === 1 ? "" : "s"}`;
+  return `${short} ${noun}${count === 1 ? "" : "s"}`;
 }
 
 function facts(result) {
   const parts = [];
   if (result.view_count != null) parts.push(views(result.view_count));
+  if (result.like_count != null) parts.push(views(result.like_count, "like"));
+  if (result.comment_count != null) parts.push(views(result.comment_count, "comment"));
   if (!result.is_playlist && result.duration_s) parts.push(duration(result.duration_s)); // playlists show a count badge instead
   if (result.jump_to_s) parts.push(`Starts at ${clock(result.jump_to_s)}`);
   if (result.published_at) parts.push(new Date(result.published_at).getFullYear().toString());
@@ -180,6 +182,20 @@ function card(result) {
   const quotes = node.querySelector(".quotes");
   (result.quotes || []).slice(0, 2).forEach((q) => quotes.append(said(q, "quote")));
   if (!quotes.childElementCount) quotes.remove();
+  // Everything else people said, complaints included, one click away.
+  const more = result.more_quotes || [];
+  if (more.length) {
+    const box = document.createElement("details");
+    box.className = "more";
+    const label = document.createElement("summary");
+    const against = more.filter((q) => q.tone === "against").length;
+    label.textContent = `More of what people said (${more.length}${against ? `, ${against} critical` : ""})`;
+    const ul = document.createElement("ul");
+    ul.className = "quotes";
+    more.forEach((q) => ul.append(said(q, q.tone === "against" ? "warning" : "quote")));
+    box.append(label, ul);
+    node.querySelector(".body").append(box);
+  }
   const why = node.querySelector(".why");
   why.textContent = result.why;
   if (!result.recommenders) why.classList.add("weak"); // only warnings: not shown as praise
