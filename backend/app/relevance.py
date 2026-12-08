@@ -14,9 +14,9 @@ the model can't be downloaded, or RELEVANCE_MODEL is empty.
 """
 
 import logging
+import threading
 import math
 from collections.abc import Sequence
-from functools import lru_cache
 from typing import Protocol
 
 from app.config import get_settings
@@ -37,9 +37,38 @@ class Embedder(Protocol):
     def encode(self, texts: list[str]) -> Sequence[Sequence[float]]: ...
 
 
-@lru_cache
+_load_lock = threading.Lock()
+_NOT_LOADED = object()
+_loaded: object = _NOT_LOADED
+
+
 def get_embedder() -> Embedder | None:
-    """Load the model once. None means: use keyword matching instead."""
+    """Load the model once. None means: use keyword matching instead.
+
+    The server preloads the model in a background thread at startup; a search
+    that arrives before that finishes calls this from another thread. Two loads
+    at once fail with "Cannot copy out of meta tensor" (lru_cache didn't stop
+    that, and then kept the failure until a restart), so the lock makes later
+    callers wait for the first load and reuse it.
+    """
+    global _loaded
+    with _load_lock:
+        if _loaded is _NOT_LOADED:
+            _loaded = _load()
+        return _loaded  # type: ignore[return-value]
+
+
+def _forget_embedder() -> None:
+    """Tests only: load again on the next call."""
+    global _loaded
+    with _load_lock:
+        _loaded = _NOT_LOADED
+
+
+get_embedder.cache_clear = _forget_embedder  # type: ignore[attr-defined] - same call as before for existing callers
+
+
+def _load() -> Embedder | None:
     name = get_settings().relevance_model
     if not name:
         return None
