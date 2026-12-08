@@ -92,10 +92,13 @@ def test_fetch_reads_top_comments_and_survives_disabled_comments():
 
     async def go():
         async with httpx.AsyncClient(transport=httpx.MockTransport(handler)) as client:
-            return await viewer_mentions(None, client, "test-key", ["aaaaaaaaaaa", "bbbbbbbbbbb"])
+            return await viewer_mentions(None, client, "test-key", ["aaaaaaaaaaa", "bbbbbbbbbbb"], read_counts=read)
 
+    read = {}
     mentions = asyncio.run(go())
     assert [m.video_id for m in mentions] == ["aaaaaaaaaaa"]
+    assert read == {"aaaaaaaaaaa": 1, "bbbbbbbbbbb": 0}  # how many comments each card's counts come from
+    assert seen[0].url.params["maxResults"] == "100"
     assert seen[0].url.params["order"] == "relevance" and seen[0].headers["X-Goog-Api-Key"] == "test-key"
 
 

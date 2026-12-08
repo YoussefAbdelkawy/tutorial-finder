@@ -271,3 +271,17 @@ def test_a_page_owned_by_the_channel_is_not_a_recommendation():
     out = {r.video_id: r for r in rank({"own": 0.8, "rec": 0.8}, mentions, videos, now=NOW)}
     assert out["own"].recommenders == 0 and out["own"].trust == 0
     assert out["rec"].recommenders == 1
+
+
+def test_viewer_counts_say_how_many_comments_were_read_and_list_every_complaint():
+    happy = [m("v", author=f"fan{i}", tier=Tier.VIEWER, site="YouTube comments", source="youtube_comments",
+               text=f"made these, came out perfect {i}") for i in range(8)]
+    sad = m("v", author="sad", vote="against", tier=Tier.VIEWER, site="YouTube comments", source="youtube_comments",
+            text="didn't work for me, too runny")
+    (r,) = rank({"v": 0.8}, [*happy, sad], {"v": VideoIn("v", title="Cookies")}, now=NOW, comments_read={"v": 100})
+    assert r.why == "8 of 100 comments read say it worked or helped, 1 had problems"
+    assert r.warnings == []  # one complaint isn't a warning...
+    assert r.details["viewers"] == {"for": 8, "against": 1, "read": 100}
+    more = r.details["more_quotes"]
+    assert more[0]["tone"] == "against" and "didn't work" in more[0]["text"]  # ...but it isn't hidden either
+    assert len(more) == 7  # 8 fans minus the 2 shown as quotes, plus the complaint, capped at MORE_QUOTES

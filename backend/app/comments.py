@@ -6,7 +6,7 @@ who already watched each video are a signal for every topic: "made these
 twice, came out perfect" or "finally understood recursion" says the video did
 its job, and "didn't work for me" or "outdated" says it didn't.
 
-For the best candidates we read the top comments (YouTube's own "top" order,
+For the best candidates we read the top 100 comments (YouTube's own "top" order,
 commentThreads.list, 1 quota unit per video, cached a week) and keep the ones
 where the viewer says it worked for them ("worked for me", "came out great",
 "finally understood", "got the job") or warns ("didn't work", "too fast").
@@ -34,7 +34,7 @@ log = logging.getLogger(__name__)
 
 SOURCE = "youtube_comments"
 SITE = "YouTube comments"
-COMMENTS_PER_VIDEO = 30
+COMMENTS_PER_VIDEO = 100  # the most one call returns; 30 cost the same 1 quota unit
 MIN_WORDS = 4  # "nice", "first!" and "love it" say nothing about whether it worked
 TOTAL_TIMEOUT_S = 3.0
 CACHE_TTL_S = 7 * 24 * 3600
@@ -130,8 +130,13 @@ async def viewer_mentions(
     api_key: str,
     video_ids: list[str],
     channel_ids: dict[str, str | None] | None = None,
+    read_counts: dict[str, int] | None = None,
 ) -> list[MentionIn]:
-    """Praise and warnings from the top comments of each video. Never raises: no comments, no mentions."""
+    """Praise and warnings from the top comments of each video. Never raises: no comments, no mentions.
+
+    read_counts, when given, is filled with how many comments were read per video, so a card can say
+    "8 of 100 comments" instead of hiding how small the sample was.
+    """
     if not api_key or not video_ids:
         return []
     channel_ids = channel_ids or {}
@@ -164,6 +169,9 @@ async def viewer_mentions(
             quota = isinstance(error, httpx.HTTPStatusError) and any(q in error.response.text for q in QUOTA_ERRORS)
             log.warning("comments %s skipped: %s", video_id, "YouTube quota used up" if quota else type(error).__name__)
             continue
-        mentions.extend(to_mentions(video_id, task.result(), channel_ids.get(video_id)))
+        items = task.result()
+        if read_counts is not None:
+            read_counts[video_id] = len(items)
+        mentions.extend(to_mentions(video_id, items, channel_ids.get(video_id)))
     log.info("comments: %d praise/warnings from %d of %d videos", len(mentions), len(done), len(video_ids))
     return mentions

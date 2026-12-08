@@ -100,7 +100,7 @@ class AwesomeListsSource(Source):
         return data["text"]
 
     def _mentions_from_file(
-        self, repo: str, path: str, text: str, words: set[str], kind: str | None = None
+        self, repo: str, path: str, text: str, words: set[str] | None, kind: str | None = None
     ) -> list[RawMention]:
         headings: list[str] = []  # current heading at each level, e.g. ["Courses", "Python", "Django"]
         seen: set[str] = set()
@@ -115,7 +115,7 @@ class AwesomeListsSource(Source):
             if not links:
                 continue
             section = " > ".join(h for h in headings if h)
-            if not (has_word(line, words) or has_word(section, words)):
+            if words and not (has_word(line, words) or has_word(section, words)):  # empty: the whole list fits
                 continue
             for link in links:
                 if link.item_id in seen or link.item_id.split(":", 1)[-1] == f"github.com/{repo}".lower():

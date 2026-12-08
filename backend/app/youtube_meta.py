@@ -135,12 +135,21 @@ def _fill(row: Video, item: dict | None, kind: str) -> None:
         row.duration_s = parse_duration(details.get("duration"))
         row.has_captions = details.get("caption") == "true"
         row.region_restriction = details.get("regionRestriction")
-        views = (item.get("statistics") or {}).get("viewCount")
-        row.view_count = int(views) if views is not None else None
+        stats = item.get("statistics") or {}
+        row.view_count = _count(stats.get("viewCount"))
+        row.like_count = _count(stats.get("likeCount"))  # missing when the creator hides likes
+        row.comment_count = _count(stats.get("commentCount"))  # missing when comments are off
     else:
         row.item_count = details.get("itemCount")
         if row.item_count == 0:
             row.status = "removed"  # an empty playlist has nothing to watch
+
+
+def _count(value) -> int | None:
+    try:
+        return int(value) if value is not None else None
+    except (TypeError, ValueError):
+        return None
 
 
 def is_watchable(video: Video, country: str | None = None) -> bool:

@@ -35,7 +35,7 @@ const FILTERS = {
 };
 const SOURCE_NAMES = {
   hackernews: "Hacker News", stackexchange: "Stack Exchange", web: "Web search", websearch: "Web search",
-  discourse: "Forums", awesome_lists: "Curated lists", devto: "DEV", youtube: "YouTube", youtubesearch: "YouTube search",
+  discourse: "Forums", awesome_lists: "Curated lists", github_lists: "GitHub lists", devto: "DEV", youtube: "YouTube", youtubesearch: "YouTube search",
   videosearch: "Video search",
 };
 const HINT = hint.textContent;
