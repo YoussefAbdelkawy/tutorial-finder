@@ -391,3 +391,12 @@ def test_stream_reports_a_failed_search_on_its_last_line(stream):
 
     app.dependency_overrides[get_session_maker] = lambda: broken
     assert pages(client, "how to undo a git commit") == [{"error": "RuntimeError"}]
+
+
+def test_level_found_on_a_new_video_reaches_the_card(env, monkeypatch):
+    # a video seen for the first time: its row is new, and the level must still be saved
+    monkeypatch.setitem(YOUTUBE, GIT, {**YOUTUBE[GIT], "title": "Undo a git commit for beginners"})
+    client, *_ = env
+    body = client.get("/api/search", params={"q": "how to undo a git commit"}).json()
+    git = next(r for r in body["results"] if r["video_id"] == GIT)
+    assert git["level"] == "beginner"
