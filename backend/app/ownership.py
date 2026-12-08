@@ -11,7 +11,12 @@ upload. Any one of these signals says so:
   byline or rel="author" link of a blog post), or a link
   to the channel among the site's own social links (header, footer, menus,
   JSON-LD "sameAs", "subscribe" links);
-- the person who posted it has the channel's name.
+- the person who posted it has the channel's name;
+- the channel's full name is in the site's footer or copyright line ("© Cameron
+  McKenzie"): the site is the channel owner's own, even on pages with no byline;
+- the channel's own description names the site (theserverside.com) or the
+  company that published the page ("TechTarget"), so the page is the
+  channel's own even when its byline is hidden.
 
 Names match when they are the same once spaces and case are dropped, or one is
 most of the other, or the channel name starts with a made-up brand name
@@ -51,6 +56,18 @@ _LD_RE = re.compile(r"<script\b[^>]*application/ld\+json[^>]*>(.*?)</script\s*>"
 _OWNER_META = {"author", "og:site_name", "article:author", "twitter:creator", "application-name", "parsely-author",
                "sailthru.author", "dc.creator", "byl", "cxenseparse:author", "article:author_name"}
 _AUTHOR_LINK_RE = re.compile(r"""<a\b[^>]*\brel=["'][^"']*\bauthor\b[^"']*["'][^>]*>(.*?)</a\s*>""", re.IGNORECASE | re.S)
+# "independently owned & operated by <a href=youtube.com/@cameronmcnz>": the site says the channel runs it.
+# Read from the raw page, scripts included (one site puts it in a banner script).
+_RUN_BY_CHANNEL_RE = re.compile(
+    r"\b(?:owned|operated|run|created|founded|maintained|made|built|written|hosted)\s+by\b.{0,120}?"
+    r"youtube\.com/(@[\w.-]{3,}|channel/UC[\w-]{22})",
+    re.IGNORECASE | re.S,
+)
+_FOOTER_RE = re.compile(r"<footer\b[^>]*>(.*?)</footer\s*>", re.IGNORECASE | re.S)
+_COPYRIGHT_RE = re.compile(r"""<[^>]+class=["'][^"']*\bcopyright\b[^"']*["'][^>]*>(.*?)</""", re.IGNORECASE | re.S)
+FOOTER_PREFIX = "text:"  # an owners entry holding footer text, matched by the channel's full name
+FOOTER_CHARS = 120
+MIN_FOOTER_NAME = 8  # a channel name this long (squashed) found in a footer is the site's owner
 _BYLINE_RE = re.compile(r"""<[^>]+class=["'][^"']*\b(?:byline|author-name|author__name|post-author)\b[^"']*["'][^>]*>(.*?)</""",
                         re.IGNORECASE | re.S)
 
@@ -87,6 +104,9 @@ def is_same_owner(owner: str | None, channel: str | None, channel_id: str | None
     """True when a page owner (a name, an @handle or a channel ID from page_owners) is the video's channel."""
     if not owner:
         return False
+    if owner.startswith(FOOTER_PREFIX):  # "© 2024 Cameron McKenzie. All rights reserved."
+        name = _squash(channel)
+        return len(name) >= MIN_FOOTER_NAME and name in _squash(owner[len(FOOTER_PREFIX):])
     if owner.startswith("UC") and len(owner) == 24:
         return bool(channel_id) and owner == channel_id
     name = _squash(owner)
@@ -109,6 +129,12 @@ def page_owners(markup: str | None) -> list[str]:
             owners.append(name)
     for block in _LD_RE.findall(markup):
         owners += _ld_owners(block)
+    for handle in _RUN_BY_CHANNEL_RE.findall(html.unescape(markup))[:2]:
+        owners.append(handle.removeprefix("channel/"))  # "@cameronmcnz" or "UC..."
+    for inner in _FOOTER_RE.findall(markup)[-1:] + _COPYRIGHT_RE.findall(markup)[:1]:
+        text = re.sub(r"\s+", " ", html.unescape(re.sub(r"<[^>]+>", " ", inner))).strip()
+        for start in range(0, min(len(text), FOOTER_CHARS * 3), FOOTER_CHARS - 20):  # overlapping, so no name is cut
+            owners.append(FOOTER_PREFIX + text[start:start + FOOTER_CHARS])
     chrome = " ".join(m.group(0) for m in _CHROME_RE.finditer(markup))
     owners += _channels(chrome)
     for attrs, inner in _ANCHOR_RE.findall(markup):
@@ -170,12 +196,42 @@ def _strings(value) -> list[str]:
     return []
 
 
+def named_in_about(site: str | None, owners, about: str | None) -> bool:
+    """True when the channel's description names the site or the page's owner.
+
+    Platforms (medium.com, "Reddit") don't count: a channel linking its Medium profile doesn't own
+    every Medium post. Plain English words ("Python") don't count as owner names either.
+    """
+    if not about:
+        return False
+    host = (site or "").lower().removeprefix("www.")
+    if host and host.split(".")[0] not in _PLATFORMS and "." in host:
+        if re.search(rf"(?<![\w.-]){re.escape(host)}(?![\w-])", about):
+            return True
+    words = about.split()
+    for owner in owners or ():
+        if owner.startswith("@") and owner.lower() in words[:1]:  # about starts with the channel's own @handle
+            return True
+        if owner.startswith(FOOTER_PREFIX) or owner.startswith("@"):
+            continue
+        name = re.sub(r"\s+", " ", owner).strip().lower()
+        squashed = _squash(name)
+        if (len(squashed) >= BRAND_MIN_CHARS and squashed not in _PLATFORMS and squashed not in english_words()
+                and not (name.startswith("uc") and len(name) == 24)
+                and re.search(rf"(?<!\w){re.escape(name)}(?!\w)", about)):
+            return True
+    return False
+
+
 def is_self_promotion(site: str | None, author: str | None, owners, channel: str | None,
-                      channel_id: str | None = None) -> bool:
-    """True when whoever posted the link is the video's own channel (see the module notes)."""
+                      channel_id: str | None = None, about: str | None = None) -> bool:
+    """True when whoever posted the link is the video's own channel (see the module notes).
+
+    about: the channel's handle and description, lowercase (app/channel_about.py).
+    """
     if not channel and not channel_id:
         return False
-    if is_own_site(site, channel):
+    if is_own_site(site, channel) or named_in_about(site, owners, about):
         return True
     if author and author.lower() != (site or "").lower() and is_same_owner(author, channel, channel_id):
         return True

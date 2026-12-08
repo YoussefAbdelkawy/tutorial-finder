@@ -101,6 +101,7 @@ class VideoIn:
     channel: str | None = None
     view_count: int | None = None
     channel_id: str | None = None
+    about: str | None = None  # the channel's handle and description, lowercase (app/channel_about.py)
 
 
 @dataclass
@@ -264,7 +265,7 @@ def rank(
     # The video's own maker linking it is promotion: a candidate, not a recommendation.
     mentions = [
         replace(m, tier=Tier.SEARCH) if (v := videos.get(m.video_id)) and m.tier != Tier.SEARCH
-        and is_self_promotion(m.site, m.author, m.owners, v.channel, v.channel_id) else m
+        and is_self_promotion(m.site, m.author, m.owners, v.channel, v.channel_id, v.about) else m
         for m in mentions
     ]
     counts: dict[str, int] = defaultdict(int)
