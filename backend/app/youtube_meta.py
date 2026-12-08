@@ -74,9 +74,10 @@ async def fetch_metadata(
             by_id = {item["id"]: item for item in items}
             for youtube_id in chunk:
                 row = rows.get(youtube_id) or Video(video_id=youtube_id)
-                rows[youtube_id] = row
                 _fill(row, by_id.get(youtube_id), kind)
-                session.merge(row)
+                # merge() returns the copy the session saves; keep that one, or later changes to the
+                # row (the level found while ranking) are made on a copy nobody saves.
+                rows[youtube_id] = session.merge(row)
     session.commit()
     if stale:
         log.info("youtube: refreshed %d of %d IDs in %d calls", len(stale), len(ids), calls)
