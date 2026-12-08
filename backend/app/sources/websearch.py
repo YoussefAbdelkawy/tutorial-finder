@@ -13,6 +13,7 @@ Steps:
 """
 
 import asyncio
+import re
 import logging
 from urllib.parse import urlsplit
 
@@ -54,7 +55,9 @@ SUBREDDIT_VARIANT = "{q} youtube reddit r/{sub}"
 
 def query_variants(query: str, topic: Topic) -> list[str]:
     """The phrasings to search for, the reddit one aimed at the topic's main subreddit if it has one."""
-    subject = query[len("learn "):] if query.lower().startswith("learn ") else query  # not "to learn learn python"
+    # "to learn python", not "to learn learn python"; "to learn to draw a horse", not "to learn how to draw..."
+    subject = re.sub(r"^(?:learn|how to)\s+", "", query, flags=re.IGNORECASE)
+    subject = ("to " + subject) if query.lower().startswith("how to ") else subject
     variants = [v.format(q=subject if "to learn {q}" in v else query) for v in QUERY_VARIANTS]
     if topic.subreddits:
         variants[-1] = SUBREDDIT_VARIANT.format(q=query, sub=topic.subreddits[0])

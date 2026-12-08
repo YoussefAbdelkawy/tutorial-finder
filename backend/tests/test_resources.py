@@ -5,6 +5,10 @@ from app.youtube_links import is_playlist
 
 
 @pytest.mark.parametrize("url, rid, title", [
+    ("https://www.proko.com/course/figure-drawing-fundamentals", "course:proko.com/course/figure-drawing-fundamentals", "Figure drawing fundamentals"),
+    ("https://drawabox.com/lesson/1", "course:drawabox.com", "Drawabox"),
+    ("https://www.barnesandnoble.com/w/figure-drawing-for-all-its-worth-andrew-loomis/1100458395?ean=1",
+     "book:barnesandnoble.com/w/figure-drawing-for-all-its-worth-andrew-loomis/1100458395", "Figure drawing for all its worth andrew loomis"),
     ("https://www.amazon.com/Clean-Code-Handbook-Software-Craftsmanship/dp/0132350882/ref=sr_1_1?tag=x",
      "book:amazon.com/dp/0132350882", "Clean Code Handbook Software Craftsmanship"),
     ("https://amazon.co.uk/gp/product/B01N5AX61W", "book:amazon.com/dp/B01N5AX61W", None),
