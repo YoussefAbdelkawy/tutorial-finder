@@ -76,8 +76,8 @@ def _start_seconds(text: str, link_end: int) -> int | None:
 
 
 def is_playlist(youtube_id: str) -> bool:
-    """True for a playlist ID, False for an 11-character video ID."""
-    return len(youtube_id) != 11
+    """True for a playlist ID, False for an 11-character video ID or a book/course/repo ID (app/resources.py)."""
+    return len(youtube_id) != 11 and ":" not in youtube_id
 
 
 def extract_youtube_links(text: str | None) -> list[tuple[str, int | None]]:
