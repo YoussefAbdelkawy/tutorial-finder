@@ -170,3 +170,23 @@ def test_old_versions_are_lowered_when_a_newer_one_is_in_the_results():
 def test_a_search_naming_a_version_keeps_old_versions():
     meta = {"a": ("Minecraft 1.12 redstone", None), "b": ("Minecraft 1.21 redstone", None)}
     assert apply_quality("minecraft 1.12 redstone", {"a": 0.8, "b": 0.8}, meta) == {"a": 0.8, "b": 0.8}
+
+
+@pytest.mark.parametrize("title", [
+    "How to do a Uppercut in The Strongest Battlegrounds?",
+    "how to do a uppercut in tsbg mobile",
+    "CUSTOM M1'S + UPPERCUT Tutorial | Jujutsu Shenanigans",
+    "Tekken 8 uppercut guide",
+])
+def test_fight_game_videos_are_lowered_for_a_real_world_skill(title):
+    from app.quality import GAME_PENALTY
+
+    out = apply_quality("how to do an uppercut", {"g": 0.8, "box": 0.8},
+                        {"g": (title, "Gamer"), "box": ("The Correct Way to Throw an Uppercut", "Tony Jeffries")})
+    assert out == {"g": pytest.approx(0.8 * GAME_PENALTY), "box": 0.8}
+
+
+def test_asking_about_the_game_keeps_its_videos():
+    out = apply_quality("strongest battlegrounds uppercut", {"g": 0.8},
+                        {"g": ("How to do a Uppercut in The Strongest Battlegrounds?", "Gamer")})
+    assert out == {"g": 0.8}

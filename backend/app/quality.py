@@ -108,11 +108,13 @@ LECTURE_CHANNEL = re.compile(r"\b(" + UNIVERSITIES + r"|opencourseware|universit
 GAME_TITLE = re.compile(
     r"\b(gta( ?\d| v| online)?|grand theft auto|minecraft|fortnite|roblox|valorant|elden ring|skyrim|zelda|pokemon|"
     r"the sims|call of duty|league of legends|genshin|gameplay|walkthrough|let'?s play|speedrun|playthrough|"
-    r"ps[45]|xbox|nintendo)\b"
+    r"ps[45]|xbox|nintendo|\w*battlegrounds|tsbg|jujutsu shenanigans|blox fruits?|pubg|apex legends|overwatch|"
+    r"counter.?strike|cs ?go|dota|clash of clans|brawl stars|among us|terraria|stardew|tekken|street fighter|"
+    r"mortal kombat|smash bros|super smash)\b"
 )
 GAME_QUERY_WORDS = frozenset(
     "game games gaming gamer gameplay video gta minecraft fortnite roblox valorant elden skyrim zelda pokemon sims "
-    "playstation ps4 ps5 xbox nintendo switch steam speedrun".split()
+    "playstation ps4 ps5 xbox nintendo switch steam speedrun battlegrounds tsbg pubg overwatch dota tekken".split()
 )
 _AUTHORITY_PATTERN = re.compile(r"\b(" + "|".join(re.escape(name) for name in AUTHORITY_CHANNELS) + r")\b")
 
