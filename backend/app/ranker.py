@@ -65,7 +65,8 @@ BIG_PAGE = 20  # a page or list that links more items than this in one search...
 BIG_PAGE_WEIGHT = 0.4  # ...vouches for each one less: one line among hundreds isn't a strong pick  # quotes past the first few, behind "more of what people said" on the card
 QUOTE_CHARS = 220
 REUPLOAD_SECONDS = 5  # durations this close count as the same video
-THIN_EVIDENCE = 0.7  # backed only by one bare link (a list line, no words of its own): counts for less
+THIN_EVIDENCE = 0.6  # backed only by one bare link (a list line, no words of its own): counts for less
+LIST_SOURCES = ("awesome_lists", "github_lists")  # their lines are "for" by being listed, not by saying why
 MIN_VIEWER_WARNINGS = 2  # one unhappy commenter isn't a warning; two or more are shown
 MAX_PER_SOURCE = 2  # places per channel and per recommending site, before the rest get a turn
 VIEWER_SITE = "YouTube comments"  # app/comments.SITE: every video has its own, so it isn't one source
@@ -329,8 +330,9 @@ def rank(
         views = video.view_count if video else None
         # One bare list line ("Learn Python" on a list of thousands) says less than a video many viewers
         # say helped; without this, a title that repeats the search words beat them on relevance alone.
-        thin = len(people) == 1 and all(m.vote == "none" and m.tier != Tier.VIEWER and Tier(m.tier).recommends
-                                             for m in people.values())
+        thin = len(people) == 1 and all(
+            (m.vote == "none" or m.source in LIST_SOURCES) and m.tier != Tier.VIEWER and Tier(m.tier).recommends
+            for m in people.values())
         score = (rel ** RELEVANCE_POWER * trust_boost(trust) * popularity(views, most_views)
                  * (THIN_EVIDENCE if thin else 1.0)
                  * (age_factor(published, now, VIDEO_AGE_FLOOR) if changes_fast
