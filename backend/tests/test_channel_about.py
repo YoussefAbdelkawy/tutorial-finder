@@ -56,3 +56,17 @@ def test_ranking_drops_a_page_from_the_channels_own_company():
     (r,) = rank({"v": 0.8}, [mention], {"v": video})
     assert r.recommenders == 0
     assert is_self_promotion("theserverside.com", None, ["TechTarget"], "Eye on Tech", None, EYE_ON_TECH)
+
+
+SERVERSIDE = """<html><meta property="og:site_name" content="TheServerSide.com Java, AI, Spring">
+<body><article>How to undo a pushed commit</article>
+<footer><div>About | Contact | Privacy</div><p>Cameron McKenzie. The site is not affiliated with Informa TechTarget.</p></footer>
+</body></html>"""
+
+
+def test_a_site_whose_footer_names_the_channel_is_its_own():
+    from app.ownership import page_owners
+    owners = page_owners(SERVERSIDE)
+    assert is_self_promotion("theserverside.com", None, owners, "Cameron McKenzie", "UC" + "c" * 22)
+    assert not is_self_promotion("theserverside.com", None, owners, "Eye on Tech", "UC" + "e" * 22)
+    assert not is_self_promotion("theserverside.com", None, owners, "Spring", "UC" + "s" * 22)  # too short a name
