@@ -176,3 +176,20 @@ mecha
 esports
 padel
 todo
+# Short abbreviations people type in searches (never given a vowel or "fixed")
+db
+dj
+tv
+cs
+bt
+ft
+cm
+dm
+pr
+hr
+vr
+ar
+cpu
+ssd
+hdd
+pc

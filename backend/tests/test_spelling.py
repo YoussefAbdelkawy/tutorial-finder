@@ -94,3 +94,20 @@ def test_short_word_with_two_possible_swaps_is_kept():
 
 def test_an_extra_letter_before_a_word_is_removed():
     assert fix_query("how to make rhealthy cookies") == "how to make healthy cookies"
+
+
+@pytest.mark.parametrize(
+    ("typed", "fixed"),
+    [
+        ("how to draw  an anime chracater in movment witha gn", "how to draw an anime character in movement with a gun"),
+        ("learn pyhton inthe browser", "learn python in the browser"),  # two words typed without a space
+        ("dance movment basics", "dance movement basics"),  # a left-out letter beats a dropped one ("moment")
+    ],
+)
+def test_fixes_joined_words_left_out_letters_and_lost_vowels(typed, fixed):
+    assert fix_query(typed) == fixed
+
+
+@pytest.mark.parametrize("query", ["how to become a dj", "build a db in python", "learn cs basics", "fix a tv remote"])
+def test_short_abbreviations_keep_their_letters(query):
+    assert fix_query(query) == query
