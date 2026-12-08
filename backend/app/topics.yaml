@@ -102,10 +102,20 @@ topics:
   design:
     changes_fast: true
     tech: true
-    keywords: [figma, design, ui, ux, photoshop, illustrator, blender, drawing]
+    keywords: [figma, design, ui, ux, photoshop, illustrator, blender]
     stackexchange_sites: [graphicdesign, ux, blender]
     subreddits: [graphic_design, UI_Design, blender, learnart]
     discourse_forums: [https://blenderartists.org]
+    awesome_lists: []
+
+  # Before anime on purpose: "how to draw an anime character" is a drawing lesson, and a tie goes to
+  # the topic listed first.
+  art:
+    keywords: [draw, drawing, sketch, sketching, illustration, illustrate, digital art, concept art, pixel art, line art, procreate, krita,
+               figure drawing, gesture drawing, anatomy, perspective, shading, character design, art fundamentals]
+    stackexchange_sites: []
+    subreddits: [learnart, ArtFundamentals, learntodraw]
+    discourse_forums: []
     awesome_lists: []
 
   anime:

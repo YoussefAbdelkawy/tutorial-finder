@@ -72,6 +72,10 @@ def test_tier_weights_rank_curated_highest():
         ("how to write stand-up jokes", "comedy"),
         ("beginner guitar chords", "music"),
         ("how to build a birdhouse", "default"),  # "ui" inside "build" must not match design
+        ("how to draw an anime character in movement with a gun", "art"),  # a drawing lesson, not anime news
+        ("how to draw a horse", "art"),
+        ("best anime of 2024", "anime"),
+        ("state of the art llm", "programming"),  # "art" alone isn't an art keyword
         ("", "default"),
     ],
 )

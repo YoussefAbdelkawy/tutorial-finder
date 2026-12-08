@@ -99,6 +99,8 @@ def classify(url: str) -> Resource | None:
     if parts.scheme not in ("http", "https", ""):
         return None
     host, segs = _host(parts.netloc), _seg(parts.path)
+    if "." not in host or re.fullmatch(r"[\d.]+", host):
+        return None  # "localhost" or an IP: a link the page's builder left in, not a public resource
     found = (
         _repo(host, segs) or _book(host, segs, parts) or _course(host, segs) or _article(host, segs)
     )
@@ -142,6 +144,8 @@ def _book(host: str, segs: list[str], parts):
         return "book", f"leanpub.com/{segs[0]}".lower(), _slug_title(segs[0])
     if host == "bookshop.org" and len(segs) >= 3 and segs[:2] == ["p", "books"]:
         return "book", f"bookshop.org/p/books/{segs[2]}".lower(), _slug_title(segs[2])
+    if host == "barnesandnoble.com" and len(segs) >= 3 and segs[0] == "w":
+        return "book", f"barnesandnoble.com/w/{segs[1]}/{segs[2]}".lower(), _slug_title(segs[1])
     if host == "openlibrary.org" and len(segs) >= 2 and segs[0] == "works":
         return "book", f"openlibrary.org/works/{segs[1]}", _slug_title(segs[2]) if len(segs) > 2 else None
     if re.fullmatch(r"books\.google\.[a-z.]+", host):
@@ -168,6 +172,9 @@ _COURSE_PATHS: dict[str, tuple[tuple[str, ...], int]] = {
     "classcentral.com": (("course",), 2),
     "linkedin.com": (("learning",), 2),
     "domestika.org": (("courses",), 2),
+    "proko.com": (("course", "courses"), 2),
+    "schoolism.com": (("courses",), 2),
+    "nma.art": (("courses",), 2),
 }
 # Sites that are one course as a whole, so a link anywhere on them recommends it.
 _WHOLE_SITE_COURSES = {
@@ -179,6 +186,8 @@ _WHOLE_SITE_COURSES = {
     "missing.csail.mit.edu": "The Missing Semester (MIT)",
     "learncpp.com": "LearnCpp.com",
     "javascript.info": "The Modern JavaScript Tutorial",
+    "drawabox.com": "Drawabox",
+    "ctrlpaint.com": "Ctrl+Paint",
 }
 # Free books that are a whole website.
 _WHOLE_SITE_BOOKS = {
@@ -256,6 +265,8 @@ def _any_link(url: str, kind: str) -> Resource | None:
     except ValueError:
         return None
     host, segs = _host(parts.netloc), _seg(parts.path)
+    if "." not in host or re.fullmatch(r"[\d.]+", host):
+        return None  # "localhost" or an IP: a link the page's builder left in, not a public resource
     if parts.scheme not in ("http", "https") or "." not in host or host in ("youtube.com", "youtu.be"):
         return None
     if segs and re.search(r"\.(png|jpe?g|gif|svg|webp)$", segs[-1], re.IGNORECASE):
