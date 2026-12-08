@@ -24,8 +24,9 @@
   views pile up over the years.
 
 A website that belongs to the video's own channel (turbotax.intuit.com for
-TurboTax, kevinstratvert.com for Kevin Stratvert) is promoting, not
-recommending, so its mention keeps the video as a candidate but adds no trust.
+TurboTax, kevinstratvert.com for Kevin Stratvert, howcast.com for
+HowcastSportsFitness) is promoting, not recommending, so its mention keeps the
+video as a candidate but adds no trust.
 
 Removed or private videos are dropped. Re-uploads (same title and about the
 same length, or same title and channel) are merged into one card so their
@@ -42,6 +43,7 @@ from dataclasses import dataclass, field, replace
 from datetime import UTC, datetime
 
 from app.levels import detect_level
+from app.spelling import english_words
 from app.sources.base import Tier
 
 HALF_LIFE_YEARS = 3.0
@@ -150,8 +152,16 @@ _GENERIC_HOST_PARTS = frozenset(
 )
 
 
+BRAND_MIN_CHARS = 5  # shorter site names are too likely to start a channel name by chance
+
+
 def is_own_site(site: str | None, channel: str | None) -> bool:
-    """True when the site's name and the channel's name match (kevinstratvert.com and "Kevin Stratvert")."""
+    """True when the site's name and the channel's name match (kevinstratvert.com and "Kevin Stratvert").
+
+    A brand with several channels counts too: howcast.com owns "HowcastSportsFitness",
+    because the channel name starts with the site's name and "howcast" is a made-up
+    brand, not an English word. python.org doesn't own "Python Simplified".
+    """
     owner = re.sub(r"[^a-z0-9]", "", (channel or "").lower())
     if len(owner) < 4 or not site:
         return False
@@ -161,6 +171,8 @@ def is_own_site(site: str | None, channel: str | None) -> bool:
             continue
         # most of the channel name ("mdecks" in "mDecks Music"), not one shared word ("python" in "Python Simplified")
         if (part in owner and len(part) >= len(owner) / 2) or (len(owner) >= 6 and owner in part):
+            return True
+        if len(part) >= BRAND_MIN_CHARS and owner.startswith(part) and part not in english_words():
             return True
     return False
 

@@ -67,6 +67,13 @@ def _speller() -> tuple[SymSpell, frozenset[str]]:
 
 
 @lru_cache
+def english_words() -> frozenset[str]:
+    """Every word in the English frequency dictionary (lowercase)."""
+    path = importlib.resources.files("symspellpy") / "frequency_dictionary_en_82_765.txt"
+    return frozenset(line.split(" ", 1)[0] for line in path.read_text(encoding="utf-8").splitlines() if line)
+
+
+@lru_cache
 def _common_short() -> frozenset[str]:
     path = importlib.resources.files("symspellpy") / "frequency_dictionary_en_82_765.txt"
     words = []
