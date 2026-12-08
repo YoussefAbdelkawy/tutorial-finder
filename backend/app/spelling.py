@@ -31,6 +31,12 @@ Rules, so we don't "fix" what isn't broken:
   - A real word one letter away from a keyword of the search's topic becomes
     that keyword ("bake bred" -> "bake bread": "bred" is a word, but the
     search is about cooking and "bread" is a cooking word).
+  - Two words typed without a space are split when one of them is a very
+    common short word ("witha" -> "with a", "inthe" -> "in the").
+  - Of two fixes that are equally close, the one that only adds a left-out
+    letter wins ("movment" -> "movement", not "moment").
+  - A 2-letter word with no vowel after "a", "an" or "the" gets the vowel it
+    lost when one word is clearly the most common fit ("a gn" -> "a gun").
 The dictionary loads once, the first time it's needed (about 2 seconds).
 """
 
@@ -108,13 +114,47 @@ def fix_query(query: str) -> str:
     unknown = {
         t for t in tokens if len(t) > MAX_KEPT_LENGTH and t.isalpha() and t not in protected and t not in words
     }
-    fixes = {t: _best_fix(speller, t) for t in unknown}
+    fixes = {t: _split_joined(t, words) or _best_fix(speller, t) for t in unknown}
     # Mostly unknown words, some with no close English word: likely another
     # language ("aprender ingles rapido"), so leave it as typed.
     if len(unknown) >= 3 and len(unknown) * 2 > len(tokens) and any(fixes[t] == t for t in unknown):
         return query
     fixed = [fixes.get(t) or (_fix_short(t, words, protected) if len(t) <= MAX_KEPT_LENGTH else t) for t in tokens]
+    fixed = " ".join(fixed).split(" ")  # a split word is two words from here on
+    fixed = [
+        _add_vowel(t, words) if i and fixed[i - 1] in ARTICLES and t not in protected else t
+        for i, t in enumerate(fixed)
+    ]
     return " ".join(_fit_topic(fixed))
+
+
+ARTICLES = {"a", "an", "the"}
+VOWELS = "aeiou"
+SPLIT_MIN_COUNT = 1_000_000  # the longer half of a split must be at least this common
+VOWEL_LEAD = 2  # the vowel fix must be this many times more common than the next one
+
+
+JOINERS = {"a", "an", "the", "in", "on", "of", "to", "and", "for", "with", "at", "by", "from", "how", "my"}
+
+
+def _split_joined(token: str, words) -> str | None:
+    """'witha' -> 'with a': a small joining word typed onto a common word."""
+    for cut in range(1, len(token)):
+        left, right = token[:cut], token[cut:]
+        if (left in JOINERS or right in JOINERS) and all(
+            part in JOINERS or (len(part) > 2 and words.get(part, 0) >= SPLIT_MIN_COUNT) for part in (left, right)
+        ):
+            return f"{left} {right}"
+    return None
+
+
+def _add_vowel(token: str, words) -> str:
+    """'gn' -> 'gun' after an article, when one vowel makes a clearly more common word than any other."""
+    if len(token) != 2 or not token.isalpha() or token in words or any(ch in VOWELS + "y" for ch in token):
+        return token
+    counts = sorted(((words.get(token[0] + v + token[1], 0), token[0] + v + token[1]) for v in VOWELS), reverse=True)
+    (best, word), (second, _) = counts[0], counts[1]
+    return word if best and best >= VOWEL_LEAD * second else token
 
 
 def _one_edit(a: str, b: str) -> bool:
@@ -161,7 +201,10 @@ def _looks_like_typo(typed: str, fix: str, distance: int) -> bool:
 def _best_fix(speller: SymSpell, token: str) -> str:
     """The most common dictionary word that passes the typo rules, else the word as typed."""
     max_edit = 2 if len(token) >= LONG_WORD else MAX_EDIT
-    for suggestion in speller.lookup(token, Verbosity.ALL, max_edit_distance=max_edit):
+    suggestions = speller.lookup(token, Verbosity.ALL, max_edit_distance=max_edit)
+    # Equally close: a fix that only adds a left-out letter beats one that drops a typed letter.
+    suggestions.sort(key=lambda s: (s.distance, not _is_subsequence(token, s.term)))
+    for suggestion in suggestions:
         if _looks_like_typo(token, suggestion.term, suggestion.distance):
             # the best match is the same word's singular or plural: it was already right
             return token if _plural_pair(token, suggestion.term) else suggestion.term
