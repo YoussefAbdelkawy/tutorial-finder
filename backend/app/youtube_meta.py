@@ -83,12 +83,17 @@ async def fetch_metadata(
     return {i: rows[i] for i in ids}
 
 
+COUNTS_SINCE = datetime(2026, 12, 8, 13, 0, tzinfo=UTC)  # when like_count and comment_count started being saved
+
+
 def _is_fresh(row: Video, fresh_after: datetime) -> bool:
     fetched = row.meta_fetched_at
     if fetched is None or (row.status == "ok" and row.summary is None):  # saved before summaries existed
         return False
     if fetched.tzinfo is None:  # SQLite drops the timezone
         fetched = fetched.replace(tzinfo=UTC)
+    if fetched < COUNTS_SINCE and len(row.video_id) == 11 and row.like_count is None and row.comment_count is None:
+        return False  # saved before likes and comment totals were kept
     return fetched > fresh_after
 
 

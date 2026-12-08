@@ -60,7 +60,9 @@ MIN_RELEVANCE = 0.35  # below this the video is about something else
 RELATIVE_RELEVANCE = 0.5  # and below this share of the best match, it's a weak match next to real ones
 MAX_QUOTES = 2
 MAX_WARNINGS = 2
-MORE_QUOTES = 8  # quotes past the first few, behind "more of what people said" on the card
+MORE_QUOTES = 8
+BIG_PAGE = 20  # a page or list that links more items than this in one search...
+BIG_PAGE_WEIGHT = 0.4  # ...vouches for each one less: one line among hundreds isn't a strong pick  # quotes past the first few, behind "more of what people said" on the card
 QUOTE_CHARS = 220
 REUPLOAD_SECONDS = 5  # durations this close count as the same video
 MIN_VIEWER_WARNINGS = 2  # one unhappy commenter isn't a warning; two or more are shown
@@ -202,7 +204,8 @@ def _why(people: int, pages: int, sites: list[str], curated: bool, warnings: int
     if why.startswith("Matches your search"):
         return said[0].upper() + said[1:]
     if why.startswith("No recommendations"):
-        return f"{said[0].upper() + said[1:]}. {warnings} warning{'s' if warnings > 1 else ''}"
+        return said[0].upper() + said[1:] + (f". {warnings} {'person warns' if warnings == 1 else 'people warn'} against it"
+                                             if warnings else "")
     return f"{why}. {said[0].upper() + said[1:]}"
 
 
@@ -224,7 +227,7 @@ def _why_community(people: int, pages: int, sites: list[str], curated: bool, war
     if curated:
         why += ", including a curated list"
     if warnings:
-        why += f". {warnings} warning{'s' if warnings > 1 else ''}"
+        why += f". {warnings} {'person warns' if warnings == 1 else 'people warn'} against it"
     return why
 
 
@@ -262,6 +265,11 @@ def rank(
     best_relevance = max((relevance.get(m.video_id, 0.0) for m in mentions), default=0.0)
     most_views = max((v.view_count or 0 for v in videos.values()), default=0)
 
+    per_page: dict[str, int] = defaultdict(int)  # how many items each page or list links in this search
+    for m in mentions:
+        if _is_page(m):
+            per_page[m.site] += 1
+
     by_video: dict[str, list[MentionIn]] = defaultdict(list)
     for m in mentions:
         by_video[alias.get(m.video_id, m.video_id)].append(m)
@@ -289,6 +297,8 @@ def rank(
         trust = 0.0
         for m in people.values():
             weight = Tier(m.tier).weight * age_factor(m.posted_at, now, MENTION_AGE_FLOOR)
+            if _is_page(m) and per_page[m.site] > BIG_PAGE:
+                weight *= BIG_PAGE_WEIGHT
             trust += {"for": weight, "against": -weight}.get(m.vote, weight * PLAIN_LINK_WEIGHT)
 
         fans = [m for m in people.values() if m.vote != "against" and Tier(m.tier).recommends]
@@ -329,7 +339,8 @@ def rank(
                 sites=sites,
                 why=_why(sum(1 for m in fans if not _is_page(m) and m.tier != Tier.VIEWER),
                          sum(1 for m in fans if _is_page(m) and m.tier != Tier.VIEWER),
-                         [s for s in sites if s != VIEWER_SITE], curated, len(critics),
+                         [s for s in sites if s != VIEWER_SITE], curated,
+                         sum(1 for m in critics if m.tier != Tier.VIEWER),  # viewers' complaints: "had problems"
                          popular=(views or 0) >= POPULAR_VIEWS, viewers=viewers_for, read=read,
                          problems=len(viewer_critics)),
                 level=(levels or {}).get(vid) or detect_level(video.title if video else None, [m.text for m in ms]),

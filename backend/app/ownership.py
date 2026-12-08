@@ -7,7 +7,8 @@ upload. Any one of these signals says so:
 
 - the site's name matches the channel's name (kevinstratvert.com, "Kevin Stratvert");
 - the page names its owner, and that owner is the channel: its author or site
-  name (<meta name="author">, og:site_name, JSON-LD author/publisher), or a link
+  name (<meta name="author">, og:site_name, JSON-LD author/publisher, the
+  byline or rel="author" link of a blog post), or a link
   to the channel among the site's own social links (header, footer, menus,
   JSON-LD "sameAs", "subscribe" links);
 - the person who posted it has the channel's name.
@@ -47,7 +48,11 @@ _FOLLOW_RE = re.compile(r"\b(subscribe|follow (us|me)|my (youtube )?channel|our 
 _META_RE = re.compile(r"<meta\b[^>]*>", re.IGNORECASE)
 _ATTR_RE = re.compile(r"""([\w:-]+)\s*=\s*["']([^"']*)["']""")
 _LD_RE = re.compile(r"<script\b[^>]*application/ld\+json[^>]*>(.*?)</script\s*>", re.IGNORECASE | re.S)
-_OWNER_META = {"author", "og:site_name", "article:author", "twitter:creator", "application-name"}
+_OWNER_META = {"author", "og:site_name", "article:author", "twitter:creator", "application-name", "parsely-author",
+               "sailthru.author", "dc.creator", "byl", "cxenseparse:author", "article:author_name"}
+_AUTHOR_LINK_RE = re.compile(r"""<a\b[^>]*\brel=["'][^"']*\bauthor\b[^"']*["'][^>]*>(.*?)</a\s*>""", re.IGNORECASE | re.S)
+_BYLINE_RE = re.compile(r"""<[^>]+class=["'][^"']*\b(?:byline|author-name|author__name|post-author)\b[^"']*["'][^>]*>(.*?)</""",
+                        re.IGNORECASE | re.S)
 
 
 def _squash(name: str | None) -> str:
@@ -96,7 +101,12 @@ def page_owners(markup: str | None) -> list[str]:
     for tag in _META_RE.findall(markup):
         attrs = {k.lower(): v for k, v in _ATTR_RE.findall(tag)}
         if (attrs.get("name") or attrs.get("property") or "").lower() in _OWNER_META and attrs.get("content"):
-            owners.append(html.unescape(attrs["content"]).lstrip("@"))
+            owners.append(re.sub(r"^\s*by\s+", "", html.unescape(attrs["content"]), flags=re.IGNORECASE).lstrip("@"))
+    for inner in _AUTHOR_LINK_RE.findall(markup)[:3] + _BYLINE_RE.findall(markup)[:3]:  # "By Cameron McKenzie"
+        name = re.sub(r"^\s*by\s+", "", html.unescape(re.sub(r"<[^>]+>", " ", inner)), flags=re.IGNORECASE)
+        name = re.sub(r"\s+", " ", name).strip()
+        if 3 <= len(name) <= 60:
+            owners.append(name)
     for block in _LD_RE.findall(markup):
         owners += _ld_owners(block)
     chrome = " ".join(m.group(0) for m in _CHROME_RE.finditer(markup))
