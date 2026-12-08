@@ -98,6 +98,8 @@ class Video(Base):
     item_count: Mapped[int | None] = mapped_column(Integer)  # playlists only: how many videos
     published_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
     view_count: Mapped[int | None] = mapped_column(BigInteger)
+    like_count: Mapped[int | None] = mapped_column(BigInteger)
+    comment_count: Mapped[int | None] = mapped_column(BigInteger)
     has_captions: Mapped[bool | None] = mapped_column(Boolean)
     region_restriction: Mapped[dict | None] = mapped_column(JSONType)
     level: Mapped[str | None] = mapped_column(String(16))
@@ -123,6 +125,8 @@ class SearchResult(Base):
     quotes: Mapped[list] = mapped_column(JSONType, default=list)
     warnings: Mapped[list] = mapped_column(JSONType, default=list)
     jump_to_s: Mapped[int | None] = mapped_column(Integer)
+    # what viewers said: {"for": 8, "against": 2, "read": 100} and every quote past the first few
+    details: Mapped[dict | None] = mapped_column(JSONType)
 
 
 class ApiCache(Base):

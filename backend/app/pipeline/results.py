@@ -126,6 +126,8 @@ def _card(row: SearchResult, video: Video | None) -> dict:
         "thumbnail_url": video.thumbnail_url if video else None,
         "duration_s": video.duration_s if video else None,
         "view_count": video.view_count if video else None,
+        "like_count": video.like_count if video else None,
+        "comment_count": video.comment_count if video else None,
         "item_count": video.item_count if video else None,
         "published_at": published.isoformat() if published else None,
         "has_captions": video.has_captions if video else None,
@@ -140,6 +142,8 @@ def _card(row: SearchResult, video: Video | None) -> dict:
         "quotes": row.quotes,
         "warnings": row.warnings,
         "jump_to_s": row.jump_to_s,
+        "viewers": (row.details or {}).get("viewers"),  # {"for", "against", "read"}: the comment sample behind "why"
+        "more_quotes": (row.details or {}).get("more_quotes", []),  # each with "tone": for / against
     }
 
 
@@ -233,8 +237,9 @@ async def find_videos(
 
     # What viewers say in the comments of the best matches (the only signal most everyday topics have).
     best = sorted((i for i in ids if kind_of(i) == "video" and videos[i].status == "ok"), key=lambda i: -relevance.get(i, 0))
+    comments_read: dict[str, int] = {}
     viewers = await viewer_mentions(session, client, settings.youtube_api_key, best[:COMMENT_CANDIDATES],
-                                    {i: videos[i].channel_id for i in best[:COMMENT_CANDIDATES]})
+                                    {i: videos[i].channel_id for i in best[:COMMENT_CANDIDATES]}, comments_read)
     lap("comments")
 
     ranked = rank(
@@ -247,6 +252,7 @@ async def find_videos(
          for i, v in videos.items()},
         levels=ai.levels if ai is not None else None,
         changes_fast=_changes_fast(search.topic),
+        comments_read=comments_read,
     )[:MAX_RESULTS]
     lap("scoring")
 
@@ -267,6 +273,7 @@ async def find_videos(
             search_id=search.id, video_id=r.video_id, rank=position, score=r.score, relevance=r.relevance,
             trust=r.trust, recommenders=r.recommenders, sites=r.sites, why=r.why, quotes=r.quotes,
             warnings=r.warnings, jump_to_s=r.jump_to_s if kind_of(r.video_id) == "video" else None,
+            details=r.details,
         ))
     session.commit()
     page = ResultsPage(search.id, query, query_fixed, search.topic, False, load_results(session, search, country),
