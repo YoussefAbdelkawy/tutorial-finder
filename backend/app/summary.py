@@ -22,12 +22,14 @@ MIN_CHAPTERS = 3  # YouTube itself needs 3 timestamps before it shows chapters
 BULLET_CHARS = 90
 SENTENCES = 2
 
-TIMESTAMP = re.compile(r"^\s*[\[(]?((?:\d{1,2}:)?\d{1,2}:\d{2})[\])]?\s*[-–—:|.)]*\s*(.+?)\s*$")
+TIMESTAMP = re.compile(r"^[^\w\[(]*[\[(]?((?:\d{1,2}:)?\d{1,2}:\d{2})[\])]?\s*[-–—:|.)]*\s*(.+?)\s*$")
 LIST_ITEM = re.compile(r"^\s*(?:[-•*▪►✔✅]|\d{1,2}[.)])\s+(.+?)\s*$")
 PROMO = re.compile(
     r"(https?://|www\.|@\w|#\w|subscrib|follow (me|us)|instagram|tiktok|facebook|twitter|patreon|discord|"
     r"affiliate|sponsor|discount|promo code|coupon|merch|business inquir|email me|contact|links? below|"
-    r"check out my|join (my|this) channel|newsletter|support the channel|music by|camera|gear i use)",
+    r"check out my|join (my|this) channel|newsletter|support the channel|music by|camera|gear i use|"
+    r"\d+(?:\.\d+)?% off|\bshop\b|udemy courses?|my courses?|welcome to|my name is|i founded|"
+    r"\b(?:free )?download|\bpdf\b|enroll|sign up|limited time|on sale|watch (?:next|more|my)|playlist)",
     re.IGNORECASE,
 )
 NOT_CONTENT = re.compile(
@@ -48,7 +50,8 @@ CONTENT_CUES = re.compile(
 SALES_TALK = re.compile(
     r"\b(i love|you(?:'ll| will) love|my (?:favou?rite|go-to)|luscious|delicious|yummy|irresistible|amazing|"
     r"incredible|perfect|heavenly|mouth-?watering|decadent|to die for|so good|the best|ever|awesome|"
-    r"beautiful|gorgeous|stunning|insanely|ultimate|must[- ]try|game[- ]changer)\b",
+    r"beautiful|gorgeous|stunning|insanely|ultimate|must[- ]try|game[- ]changer|won'?t believe|"
+    r"so (?:happy|excited)|hundreds of requests|by far the|fastest way)\b",
     re.IGNORECASE,
 )
 MAX_SENTENCE_WORDS = 45  # longer "sentences" are a pasted transcript with no punctuation
@@ -57,7 +60,12 @@ LEAD_IN = re.compile(
     r"^(?:hi|hey|hello)[^.!?]{0,40}[.!?,]\s*|^(?:so,?\s+)?(?:in (?:this|today's) (?:video|tutorial|lesson|class|episode),?\s+)",
     re.IGNORECASE,
 )
-SKIP_CHAPTERS = re.compile(r"^(intro(duction)?|outro|end( screen)?|ending|thanks for watching)\b", re.IGNORECASE)
+SKIP_CHAPTERS = re.compile(
+    r"^(intro(duction)?|outro|end( screen)?|ending|thanks for watching|overview|summary|recap|conclusion|"
+    r"final thoughts|q ?& ?a|how it works|today'?s topic|welcome)\b",
+    re.IGNORECASE,
+)
+MIN_ITEM_WORDS = 2  # "Pencil" or "Overview" alone says nothing about what's in the video
 
 
 def _seconds(stamp: str) -> int:
@@ -76,8 +84,13 @@ def _words(text: str) -> set[str]:
     return set(re.findall(r"[a-z0-9]+", text.lower()))
 
 
+LINKY = re.compile(r"https?://|www\.|@\w|#\w")
+
+
 def _is_noise(line: str, title_words: set[str]) -> bool:
-    if PROMO.search(line) or NOT_CONTENT.search(line) or line.count("|") >= 2:
+    """A whole line to drop. Other promotion is dropped per sentence, so "Shop my gear! We bake a loaf..."
+    keeps its second sentence."""
+    if LINKY.search(line) or NOT_CONTENT.search(line) or line.count("|") >= 2:
         return True
     words = _words(line)
     return bool(title_words) and len(words) >= 3 and len(words & title_words) >= 0.7 * len(words)  # the title again
@@ -99,15 +112,20 @@ def summarize(description: str | None, title: str | None = None) -> list[dict]:
         useful = [c for c in chapters if not SKIP_CHAPTERS.match(c["text"])]
         return useful[:MAX_BULLETS]
 
-    items = [m.group(1) for line in lines if (m := LIST_ITEM.match(line)) and not PROMO.search(line)]
+    items = [m.group(1) for line in lines if (m := LIST_ITEM.match(line)) and not PROMO.search(line)
+             and len(m.group(1).split()) >= MIN_ITEM_WORDS and not m.group(1).rstrip().endswith(":")
+             and not TIMESTAMP.match(m.group(1))]
     if len(items) >= 3:
         return [{"text": _short(item), "at": None} for item in items[:MAX_BULLETS]]
 
-    prose_lines = [line.strip() for line in lines if not PROMO.search(line)]
+    # list lines, headings ("Materials:") and timestamps are not prose
+    prose_lines = [line.strip() for line in lines
+                   if not LIST_ITEM.match(line) and not TIMESTAMP.match(line) and not line.rstrip().endswith(":")]
     prose = " ".join(prose_lines)
     if len(prose_lines) <= 2 and len(prose.split()) > TRANSCRIPT_WORDS:
         return []  # one huge paragraph: a transcript pasted in, not a summary
-    split = [s for s in re.split(r"(?<=[.!?])\s+", prose) if 4 <= len(s.split()) <= MAX_SENTENCE_WORDS]
+    split = [s for s in re.split(r"(?<=[.!?])\s+", prose)
+             if 4 <= len(s.split()) <= MAX_SENTENCE_WORDS and not PROMO.search(s)]
     # what it covers stays; sales talk ("luscious", "just plain delicious", "you'll love") goes,
     # unless the same sentence also says what it teaches
     sentences = [s for s in split if CONTENT_CUES.search(s) or not SALES_TALK.search(s)]

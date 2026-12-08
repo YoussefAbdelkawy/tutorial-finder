@@ -78,3 +78,21 @@ def test_greetings_and_lead_ins_are_dropped():
 
 def test_a_pasted_transcript_gives_no_bullets():
     assert summarize(" ".join(["so today we are going to talk about how to draw a horse and um"] * 40)) == []
+
+
+def test_promotion_is_dropped_per_sentence_and_the_rest_kept():
+    assert [b["text"] for b in summarize("MY UDEMY COURSES ARE 87.5% OFF TIL December 19th ($9.99). "
+                                         "In this video I cover lists and loops.")] == ["I cover lists and loops."]
+    assert summarize("Shop the gear in this video below! We bake a loaf with a 12 hour cold proof.")[0]["text"] == \
+        "We bake a loaf with a 12 hour cold proof."
+    assert summarize("Circle Line Art School Hi, my name is Tom McPherson and I founded the school. "
+                     "In this lesson you will learn to draw a horse.")[0]["text"] == "You will learn to draw a horse."
+
+
+def test_bulleted_chapters_lose_their_bullet_and_generic_ones_are_skipped():
+    out = summarize("► 1:01 Intro\n► 3:10 Overview\n► 5:50 Japanese Writing Systems\n► 9:30 Hiragana basics")
+    assert out == [{"text": "Japanese Writing Systems", "at": 350}, {"text": "Hiragana basics", "at": 570}]
+
+
+def test_one_word_lists_are_not_a_summary():
+    assert summarize("Materials:\n- Pencil\n- Eraser\n- Paper") == []
