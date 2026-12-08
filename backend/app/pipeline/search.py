@@ -150,6 +150,7 @@ def _save_mentions(session: Session, search: Search, mentions: list[RawMention])
         row.upvotes = raw.upvotes
         row.posted_at = raw.posted_at
         row.start_s = raw.start_s
+        row.owners = raw.owners or None
     session.flush()  # one flush gives every new row its id
     for mention_id in dict.fromkeys(row.id for row in used):
         session.add(SearchMention(search_id=search.id, mention_id=mention_id))

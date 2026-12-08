@@ -8,7 +8,7 @@ a source means writing one subclass and nothing else.
 """
 
 from abc import ABC, abstractmethod
-from dataclasses import dataclass
+from dataclasses import dataclass, field
 from datetime import datetime
 from enum import IntEnum
 
@@ -54,6 +54,7 @@ class RawMention:
     posted_at: datetime | None = None
     start_s: int | None = None  # start time from the link, e.g. &t=90s
     title: str | None = None  # a book, course, article or repo: the words it was linked with (app/resources.py)
+    owners: list[str] = field(default_factory=list)  # who the page says it belongs to (app/ownership.page_owners)
 
 
 class Source(ABC):

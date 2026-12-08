@@ -56,6 +56,7 @@ class Mention(Base):
     upvotes: Mapped[int | None] = mapped_column(Integer)
     posted_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
     start_s: Mapped[int | None] = mapped_column(Integer)  # the link pointed at this second (&t=90s)
+    owners: Mapped[list | None] = mapped_column(JSONType)  # who the page belongs to (app/ownership.py)
     fetched_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), server_default=func.now())
 
 
