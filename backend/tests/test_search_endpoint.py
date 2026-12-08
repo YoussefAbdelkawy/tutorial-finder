@@ -259,3 +259,28 @@ def test_youtube_failure_alone_still_reuses_the_saved_search(env):
     client.get("/api/search", params={"q": "undo git commit"})
     again = client.get("/api/search", params={"q": "undo git commit"}).json()
     assert again["cached"] is True and fake.calls == 1
+
+
+def test_books_and_courses_are_ranked_next_to_videos(env):
+    client, fake, engine, _ = env
+    book = "book:amazon.com/dp/1593275099"
+
+    class Picks(Source):
+        name, tier = "picks", Tier.VOTED
+
+        async def search(self, query, topic):
+            return [
+                RawMention(video_id=book, source="picks", site="reddit.com/r/git", tier=Tier.VOTED,
+                           url=f"https://reddit.example/{author}", author=author, title="Pro Git: undo a commit and more",
+                           text_snippet="Pro Git explains how to undo a git commit better than any video")
+                for author in ("hal", "ivy", "jo")
+            ]
+
+    app.dependency_overrides[get_sources] = lambda: [fake, Picks()]
+    body = client.get("/api/search", params={"q": "how to undo a git commit"}).json()
+    card = next(r for r in body["results"] if r["video_id"] == book)
+    assert card["kind"] == "book" and card["url"] == "https://amazon.com/dp/1593275099"
+    assert card["title"] == "Pro Git: undo a commit and more" and card["recommenders"] == 3
+    assert not card["is_playlist"] and card["jump_to_s"] is None
+    git = next(r for r in body["results"] if r["video_id"] == GIT)
+    assert git["kind"] == "video"

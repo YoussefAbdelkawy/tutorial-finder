@@ -45,7 +45,7 @@ class Mention(Base):
     __table_args__ = (UniqueConstraint("video_id", "source", "author", "url", name="uq_mention"),)
 
     id: Mapped[int] = mapped_column(primary_key=True)
-    video_id: Mapped[str] = mapped_column(String(64), index=True)  # video (11 chars) or playlist ID
+    video_id: Mapped[str] = mapped_column(String(255), index=True)  # video (11 chars), playlist or resource ID
     source: Mapped[str] = mapped_column(String(32))  # hackernews, stackexchange, web, ...
     site: Mapped[str] = mapped_column(String(128))  # r/blender, superuser.com, blog.example.com
     tier: Mapped[int] = mapped_column(SmallInteger)  # 1 curated, 2 voted, 3 article
@@ -88,7 +88,7 @@ class Video(Base):
 
     __tablename__ = "videos"
 
-    video_id: Mapped[str] = mapped_column(String(64), primary_key=True)  # video (11 chars) or playlist ID
+    video_id: Mapped[str] = mapped_column(String(255), primary_key=True)  # video, playlist, or "book:..." etc.
     status: Mapped[str] = mapped_column(String(16), default="ok")  # ok / removed / private
     title: Mapped[str | None] = mapped_column(Text)
     channel_id: Mapped[str | None] = mapped_column(String(32))

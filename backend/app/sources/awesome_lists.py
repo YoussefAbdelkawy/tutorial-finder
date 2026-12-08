@@ -25,7 +25,8 @@ from app.cache import cached_fetch
 from app.sources.base import RawMention, Source, Tier
 from app.sources.text import has_word, query_words
 from app.topics import Topic
-from app.youtube_links import extract_youtube_links, watch_url
+from app.resources import find_links
+from app.youtube_links import watch_url
 
 log = logging.getLogger(__name__)
 
@@ -101,25 +102,26 @@ class AwesomeListsSource(Source):
                 level = len(heading.group(1))
                 headings = headings[: level - 1] + [""] * max(0, level - 1 - len(headings)) + [_clean(heading.group(2))]
                 continue
-            links = extract_youtube_links(line)
+            links = find_links(line)
             if not links:
                 continue
             section = " > ".join(h for h in headings if h)
             if not (has_word(line, words) or has_word(section, words)):
                 continue
-            for video_id, start_s in links:
-                if video_id in seen:  # the same video listed twice in one file counts once
-                    continue
-                seen.add(video_id)
+            for link in links:
+                if link.item_id in seen or link.item_id == f"repo:github.com/{repo}".lower():
+                    continue  # the same item listed twice in one file counts once; the list's own repo isn't a pick
+                seen.add(link.item_id)
                 mentions.append(
                     RawMention(
-                        video_id=video_id,
+                        video_id=link.item_id,
                         source=self.name,
                         site=f"github.com/{repo}",
                         tier=self.tier,
                         url=BLOB_URL.format(repo=repo, path=path, line=number),
                         text_snippet=f"[{section}] {_clean(line)}"[:SNIPPET_CHARS],
-                        start_s=start_s,
+                        start_s=link.start_s,
+                        title=link.title,
                     )
                 )
         return mentions

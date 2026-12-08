@@ -37,13 +37,33 @@ def run(query, lists=(LIST,), handler=fake_github):
 
 
 def test_learn_python_finds_videos_from_the_python_section():
-    mentions = run("learn python")
+    mentions = [m for m in run("learn python") if ":" not in m.video_id]  # videos only; courses below
     assert [m.video_id for m in mentions] == ["PXMJ6FS7llk", "f79MRyMsjrQ", "e1IyzVyrLSU"]
     first = mentions[0]
     assert first.tier is Tier.CURATED and first.site == "github.com/EbookFoundation/free-programming-books"
     assert first.text_snippet == "[Python] Automate with Python - Full course for Beginners - FreeCodeCamp"
     assert first.url.startswith("https://github.com/EbookFoundation/free-programming-books/blob/HEAD/courses/")
     assert first.url.endswith("#L16")
+
+
+def test_courses_on_the_list_count_too_with_their_names():
+    courses = [m for m in run("learn python") if m.video_id.startswith("course:")]
+    assert [(m.video_id, m.title) for m in courses] == [
+        ("course:coursera.org/learn/interactive-python-1", "An Introduction to Interactive Programming in Python (Part 1)"),
+        ("course:coursera.org/learn/interactive-python-2", "An Introduction to Interactive Programming in Python (Part 2)"),
+    ]
+    assert courses[0].tier is Tier.CURATED
+
+
+def test_other_repos_on_the_list_count():
+    text = "### Python\n* [Requests](https://github.com/psf/requests) - learn python HTTP\n"
+    found = run("python", handler=lambda request: httpx.Response(200, text=text))
+    assert [(m.video_id, m.title) for m in found] == [("repo:github.com/psf/requests", "Requests")]
+
+
+def test_the_lists_own_repo_is_not_a_pick():
+    text = "### Python\n* [Contribute](https://github.com/EbookFoundation/free-programming-books) to this python list\n"
+    assert run("python", handler=lambda request: httpx.Response(200, text=text)) == []
 
 
 def test_sub_headings_keep_the_parent_heading():
@@ -83,7 +103,7 @@ def test_repo_without_path_reads_its_readme_trying_lowercase_names():
 
 def test_missing_or_broken_list_is_skipped(caplog):
     mentions = run("python", lists=["nobody/missing", "nobody/down/list.md", LIST])
-    assert len(mentions) == 3
+    assert len(mentions) == 5  # 3 videos and 2 Coursera courses
     assert "skipped nobody/missing" in caplog.text and "skipped nobody/down/list.md" in caplog.text
 
 
