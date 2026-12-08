@@ -267,6 +267,15 @@ def _any_link(url: str, kind: str) -> Resource | None:
     return Resource(f"{kind}:{canonical}", kind, "https://" + canonical, _slug_title(segs[-1]) if segs else None)
 
 
+_SENTENCE_WORDS = re.compile(r"\b(here|this|these|click|check out|read more|my|our)\b", re.IGNORECASE)
+
+
+def _reads_like_a_sentence(label: str) -> bool:
+    """'beginner guide to buying a guitar here' is part of a sentence, not the item's name."""
+    lowercase_phrase = label[:1].islower() and len(label.split()) >= 2  # "rustlings" alone is a name
+    return lowercase_phrase or bool(_SENTENCE_WORDS.search(label))
+
+
 def find_resources(text: str | None, *, skip_host: str | None = None, kind: str | None = None) -> list[Resource]:
     """Every book, course, article and repo linked in text, Markdown or HTML, once each, in order.
 
@@ -299,7 +308,8 @@ def find_resources(text: str | None, *, skip_host: str | None = None, kind: str 
             continue
         if own_host and _same_site(_host(urlsplit(url).netloc), own_host):
             continue
-        title = _clean_title(labels.get(url)) or resource.title
+        label = _clean_title(labels.get(url))
+        title = label if label and not (resource.title and _reads_like_a_sentence(label)) else resource.title or label
         found[resource.id] = Resource(resource.id, resource.kind, resource.url, title)
     return list(found.values())
 
