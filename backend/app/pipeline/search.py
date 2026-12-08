@@ -14,6 +14,7 @@ Steps:
 import asyncio
 import logging
 import time
+from collections.abc import Callable
 from dataclasses import dataclass, field
 
 import httpx
@@ -39,6 +40,9 @@ from app.youtube_links import watch_url
 log = logging.getLogger(__name__)
 
 SOURCE_TIMEOUT_SECONDS = 10  # a source still running after this is skipped; its finished calls stay cached
+# Web and video search read whole pages and take 2-6 s; the others usually answer within 2 s.
+SLOW_SOURCES = {"websearch", "videosearch"}
+EARLY_SECONDS = 2.5  # show first results once the quick sources answer, or after this long at most
 
 
 @dataclass
@@ -78,7 +82,12 @@ async def run_search(
     settings: Settings,
     sources: list[Source] | None = None,
     timeout: float = SOURCE_TIMEOUT_SECONDS,
+    on_early: Callable[[list[RawMention]], None] | None = None,
+    early_after: float = EARLY_SECONDS,
 ) -> SearchOutcome:
+    """on_early, if given, gets the mentions found so far once every quick source has answered
+    (or early_after seconds have passed), while the slow sources are still running.
+    It isn't called when everything finished by then: the full results are as quick."""
     query_fixed = normalise(query)
     topic = load_topics().detect(query_fixed)
     search = Search(query_text=query, query_fixed=query_fixed, topic=topic.name, status="pending", sources_used=[])
@@ -104,7 +113,15 @@ async def run_search(
         finally:
             seconds[source.name] = round(time.perf_counter() - start, 1)
 
-    results = await asyncio.gather(*(run_one(s) for s in ready), return_exceptions=True)
+    tasks = [asyncio.ensure_future(run_one(s)) for s in ready]
+    if on_early is not None and tasks:
+        quick = [t for t, s in zip(tasks, ready) if s.name not in SLOW_SOURCES]
+        await asyncio.wait(quick or tasks, timeout=early_after)
+        if not all(t.done() for t in tasks):
+            so_far = [m for t in tasks if t.done() and not t.cancelled() and t.exception() is None for m in t.result()]
+            if so_far:
+                on_early(so_far)
+    results = await asyncio.gather(*tasks, return_exceptions=True)
     for source, result in zip(ready, results):
         if isinstance(result, BaseException):
             reason = "timed out" if isinstance(result, TimeoutError) else f"{type(result).__name__}: {result}"

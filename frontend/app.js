@@ -357,7 +357,31 @@ clearButton.addEventListener("click", () => {
   input.focus();
 });
 
+// Each line of an NDJSON answer as an object, as soon as it arrives.
+async function* pagesOf(url) {
+  const response = await fetch(url);
+  if (!response.ok) throw new Error(`The server answered ${response.status}.`);
+  const reader = response.body.pipeThrough(new TextDecoderStream()).getReader();
+  let buffer = "";
+  for (;;) {
+    const { value, done } = await reader.read();
+    if (value) buffer += value;
+    const lines = buffer.split("\n");
+    buffer = done ? "" : lines.pop();
+    for (const line of lines) {
+      if (!line.trim()) continue;
+      const page = JSON.parse(line);
+      if (page.error) throw new Error("Something went wrong on the server.");
+      yield page;
+    }
+    if (done) return;
+  }
+}
+
+let searches = 0; // a newer search makes an older one still streaming stop drawing
+
 async function search(query, push = true) {
+  const mine = ++searches;
   document.body.classList.add("searched");
   button.disabled = true;
   list.setAttribute("aria-busy", "true");
@@ -369,34 +393,48 @@ async function search(query, push = true) {
   setStatus("");
   const slow = setTimeout(() => setStatus("Reading Stack Exchange, Hacker News, forums, Reddit threads and curated lists…"), SLOW_MS);
   try {
-    const response = await fetch(`/api/search?q=${encodeURIComponent(query)}`);
-    if (!response.ok) throw new Error(`The server answered ${response.status}.`);
-    const page = await response.json();
-    clearTimeout(slow);
-    if (push) history.pushState({ q: query }, "", `?q=${encodeURIComponent(query)}`);
-    document.title = `${query} - Tutorial Finder`;
-    const fixed = page.query_fixed && page.query_fixed !== query.trim().toLowerCase() ? ` for "${page.query_fixed}"` : "";
-    setStatus(page.results.length ? `${counted(page.results)}${fixed}, best match first.` : `Nothing found${fixed}.`);
-    showNote(page.sources);
-    empty.hidden = page.results.length > 0;
-    current = page.results;
-    level = "";
-    kind = "";
-    fixedNote = fixed;
-    videoBox.querySelectorAll("input").forEach((box) => { box.checked = false; });
-    showFilters(current);
-    render();
+    // The answer comes as one JSON page per line: first what the quick sources found, then the full list.
+    let shown = false;
+    for await (const page of pagesOf(`/api/search/stream?q=${encodeURIComponent(query)}`)) {
+      if (mine !== searches) return;
+      clearTimeout(slow);
+      if (push && !shown) history.pushState({ q: query }, "", `?q=${encodeURIComponent(query)}`);
+      document.title = `${query} - Tutorial Finder`;
+      const fixed = page.query_fixed && page.query_fixed !== query.trim().toLowerCase() ? ` for "${page.query_fixed}"` : "";
+      fixedNote = fixed;
+      current = page.results;
+      if (!shown) { // a filter picked on the first results stays on when the full list arrives
+        level = "";
+        kind = "";
+        videoBox.querySelectorAll("input").forEach((box) => { box.checked = false; });
+      }
+      showFilters(current);
+      render();
+      empty.hidden = page.final === false || page.results.length > 0;
+      if (page.final === false) {
+        setStatus(`${counted(page.results)}${fixed} so far. Still reading web pages…`);
+      } else {
+        list.removeAttribute("aria-busy");
+        setStatus(page.results.length ? `${counted(page.results)}${fixed}, best match first.` : `Nothing found${fixed}.`);
+        showNote(page.sources);
+      }
+      shown = true;
+    }
+    if (!shown) throw new Error("The server sent no results.");
   } catch (error) {
+    if (mine !== searches) return;
     clearTimeout(slow);
-    list.replaceChildren();
+    if (!current.length) list.replaceChildren(); // keep the first results if only the full list failed
     const offline = error instanceof TypeError; // fetch throws TypeError when the server can't be reached
     setStatus(offline
       ? "Can't reach the Tutorial Finder server. Check your internet connection, or that the server is running, then search again."
       : `Search failed. ${error.message} Search again in a minute.`);
     status.classList.add("error");
   } finally {
-    button.disabled = false;
-    list.removeAttribute("aria-busy");
+    if (mine === searches) {
+      button.disabled = false;
+      list.removeAttribute("aria-busy");
+    }
   }
 }
 

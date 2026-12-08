@@ -314,3 +314,80 @@ def test_comments_and_captions_wait_together_not_one_after_the_other(env, monkey
     assert 0.4 <= body["timings"]["comments_and_captions"] < 0.75  # the slower of the two, not 0.8
     git = next(r for r in body["results"] if r["video_id"] == GIT)
     assert git["jump_to_s"] == 95
+
+
+@pytest.fixture
+def stream(env):
+    """env, plus the session and web client makers the streaming search uses."""
+    import contextlib
+
+    from app.main import get_http_maker, get_session_maker
+
+    client, fake, engine, settings = env
+
+    @contextlib.contextmanager
+    def session():
+        with Session(engine, expire_on_commit=False) as s:
+            yield s
+
+    app.dependency_overrides[get_session_maker] = lambda: session
+    app.dependency_overrides[get_http_maker] = lambda: lambda: httpx.AsyncClient(
+        transport=httpx.MockTransport(youtube_handler))
+    return client, fake, engine, settings
+
+
+def pages(client, q):
+    import json
+
+    response = client.get("/api/search/stream", params={"q": q})
+    assert response.status_code == 200 and response.headers["content-type"].startswith("application/x-ndjson")
+    return [json.loads(line) for line in response.text.splitlines() if line]
+
+
+class SlowWeb(Source):
+    """Named like the real web search, which is slow; answers after the quick sources."""
+    name, tier = "websearch", Tier.ARTICLE
+
+    async def search(self, query, topic):
+        import asyncio
+
+        await asyncio.sleep(0.5)
+        return [mention(OLD, "web", "a good undo git commit tutorial", source="websearch")]
+
+
+def test_stream_sends_quick_results_first_then_the_full_list(stream):
+    client, fake, _, _ = stream
+    app.dependency_overrides[get_sources] = lambda: [fake, SlowWeb()]
+    first, full = pages(client, "how to undo a git commit")
+    assert first["final"] is False and full["final"] is True
+    assert GIT in [r["video_id"] for r in first["results"]]  # from the quick source
+    assert first["results"][0]["title"]  # YouTube details already there
+    sites = lambda page: {site for r in page["results"] for site in r["sites"]}  # noqa: E731
+    assert "websearch.example" not in sites(first) and "websearch.example" in sites(full)
+    assert full["timings"]["sources"] >= 0.5
+
+
+def test_stream_sends_one_page_when_every_source_is_quick(stream):
+    client, _, _, _ = stream
+    only = pages(client, "how to undo a git commit")
+    assert len(only) == 1 and only[0]["final"] is True and only[0]["results"]
+
+
+def test_stream_of_a_saved_search_is_one_full_page(stream):
+    client, fake, _, _ = stream
+    app.dependency_overrides[get_sources] = lambda: [fake, SlowWeb()]
+    pages(client, "how to undo a git commit")
+    again = pages(client, "how to undo a git commit")
+    assert len(again) == 1 and again[0]["cached"] is True and again[0]["final"] is True
+
+
+def test_stream_reports_a_failed_search_on_its_last_line(stream):
+    from app.main import get_session_maker
+
+    client, _, _, _ = stream
+
+    def broken():
+        raise RuntimeError("database down")
+
+    app.dependency_overrides[get_session_maker] = lambda: broken
+    assert pages(client, "how to undo a git commit") == [{"error": "RuntimeError"}]
