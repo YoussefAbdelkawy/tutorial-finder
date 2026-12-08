@@ -11,7 +11,10 @@ upload. Any one of these signals says so:
   byline or rel="author" link of a blog post), or a link
   to the channel among the site's own social links (header, footer, menus,
   JSON-LD "sameAs", "subscribe" links);
-- the person who posted it has the channel's name.
+- the person who posted it has the channel's name;
+- the channel's own description names the site (theserverside.com) or the
+  company that published the page ("TechTarget"), so the page is the
+  channel's own even when its byline is hidden.
 
 Names match when they are the same once spaces and case are dropped, or one is
 most of the other, or the channel name starts with a made-up brand name
@@ -170,12 +173,37 @@ def _strings(value) -> list[str]:
     return []
 
 
+def named_in_about(site: str | None, owners, about: str | None) -> bool:
+    """True when the channel's description names the site or the page's owner.
+
+    Platforms (medium.com, "Reddit") don't count: a channel linking its Medium profile doesn't own
+    every Medium post. Plain English words ("Python") don't count as owner names either.
+    """
+    if not about:
+        return False
+    host = (site or "").lower().removeprefix("www.")
+    if host and host.split(".")[0] not in _PLATFORMS and "." in host:
+        if re.search(rf"(?<![\w.-]){re.escape(host)}(?![\w-])", about):
+            return True
+    for owner in owners or ():
+        name = re.sub(r"\s+", " ", owner).strip().lower()
+        squashed = _squash(name)
+        if (len(squashed) >= BRAND_MIN_CHARS and squashed not in _PLATFORMS and squashed not in english_words()
+                and not (name.startswith("uc") and len(name) == 24)
+                and re.search(rf"(?<!\w){re.escape(name)}(?!\w)", about)):
+            return True
+    return False
+
+
 def is_self_promotion(site: str | None, author: str | None, owners, channel: str | None,
-                      channel_id: str | None = None) -> bool:
-    """True when whoever posted the link is the video's own channel (see the module notes)."""
+                      channel_id: str | None = None, about: str | None = None) -> bool:
+    """True when whoever posted the link is the video's own channel (see the module notes).
+
+    about: the channel's handle and description, lowercase (app/channel_about.py).
+    """
     if not channel and not channel_id:
         return False
-    if is_own_site(site, channel):
+    if is_own_site(site, channel) or named_in_about(site, owners, about):
         return True
     if author and author.lower() != (site or "").lower() and is_same_owner(author, channel, channel_id):
         return True

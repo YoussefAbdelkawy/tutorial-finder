@@ -31,6 +31,7 @@ from app.config import Settings
 from app.intent import apply_build_intent
 from app.models import Mention, MentionScore, Search, SearchMention, SearchResult, Video
 from app.pipeline.search import normalise, run_search
+from app.channel_about import channel_about
 from app.comments import viewer_mentions
 from app.quality import apply_quality, from_lecture_list
 from app.ranker import MentionIn, VideoIn, rank
@@ -261,7 +262,10 @@ async def find_videos(
     linked = {m.video_id for m in mentions if m.start_s}
     need = [i for i in best if i not in linked][:TRANSCRIPT_CANDIDATES] if settings.transcript_jumps else []
     captions_task = find_moments(session, query_fixed, need, transcript_fetcher) if need else _no_moments()
-    viewers, moments = await asyncio.gather(comments_task, captions_task)
+    # What each channel says about itself, so a page on its own site or company isn't counted as a fan.
+    about_task = channel_about(session, client, settings.youtube_api_key,
+                               [v.channel_id for i, v in videos.items() if v.channel_id and i in relevance])
+    viewers, moments, about = await asyncio.gather(comments_task, captions_task, about_task)
     lap("comments_and_captions")
 
     ranked = rank(
@@ -270,7 +274,8 @@ async def find_videos(
                    text=m.text_snippet or "", vote=votes[m.id], author=m.author, upvotes=m.upvotes,
                    posted_at=_aware(m.posted_at), start_s=m.start_s, owners=m.owners or []) for m in mentions] + viewers,
         {i: VideoIn(i, title=v.title, duration_s=v.duration_s, published_at=_aware(v.published_at), status=v.status,
-                    channel=v.channel, view_count=v.view_count, channel_id=v.channel_id)
+                    channel=v.channel, view_count=v.view_count, channel_id=v.channel_id,
+                    about=about.get(v.channel_id or ""))
          for i, v in videos.items()},
         levels=ai.levels if ai is not None else None,
         changes_fast=_changes_fast(search.topic),
