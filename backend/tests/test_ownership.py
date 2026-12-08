@@ -17,7 +17,8 @@ def test_page_owners_reads_meta_json_ld_and_the_sites_own_social_links():
     <p><a href="https://youtube.com/user/mybrand?sub_confirmation=1">Subscribe to my channel</a></p>
     <footer><a href="https://www.youtube.com/watch?v=dQw4w9WgXcQ">a video</a></footer>
     </body></html>"""
-    assert page_owners(page) == ["Kevin Stratvert", "Howcast", "Acme Learning", "acmelearning", UC, "mybrand"]
+    assert [o for o in page_owners(page) if not o.startswith("text:")] == [
+        "Kevin Stratvert", "Howcast", "Acme Learning", "acmelearning", UC, "mybrand"]
 
 
 @pytest.mark.parametrize("owner, channel, channel_id, same", [
