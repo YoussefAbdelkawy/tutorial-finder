@@ -241,9 +241,9 @@ async def find_videos(
         relevance,
         [MentionIn(video_id=m.video_id, source=m.source, site=m.site, tier=m.tier, url=m.url,
                    text=m.text_snippet or "", vote=votes[m.id], author=m.author, upvotes=m.upvotes,
-                   posted_at=_aware(m.posted_at), start_s=m.start_s) for m in mentions] + viewers,
+                   posted_at=_aware(m.posted_at), start_s=m.start_s, owners=m.owners or []) for m in mentions] + viewers,
         {i: VideoIn(i, title=v.title, duration_s=v.duration_s, published_at=_aware(v.published_at), status=v.status,
-                    channel=v.channel, view_count=v.view_count)
+                    channel=v.channel, view_count=v.view_count, channel_id=v.channel_id)
          for i, v in videos.items()},
         levels=ai.levels if ai is not None else None,
         changes_fast=_changes_fast(search.topic),

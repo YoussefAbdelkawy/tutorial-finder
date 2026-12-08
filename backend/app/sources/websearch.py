@@ -24,6 +24,7 @@ from app.config import Settings
 from app.sources.base import RawMention, Source, Tier
 from app.sources.text import html_to_text, strip_scripts, trim_partial_tags
 from app.topics import Topic
+from app.ownership import page_owners
 from app.resources import context_around, find_links
 from app.youtube_links import watch_url
 
@@ -154,6 +155,7 @@ class WebSearchSource(Source):
         wait = max(first_answer + PAGES_TOTAL_S - loop.time(), LAST_PAGES_S) if downloads else 0
         pages = await self._collect(downloads, wait)
         page_html = {url: strip_scripts(p) for url, p in pages.items()}
+        owners = {url: page_owners(p) for url, p in pages.items()}  # before scripts go: JSON-LD names the owner
 
         mentions: list[RawMention] = []
         for r in results:
@@ -175,6 +177,7 @@ class WebSearchSource(Source):
                             text_snippet=f"[{r['title']}] {context}"[:SNIPPET_CHARS],
                             start_s=link.start_s,
                             title=link.title,
+                            owners=owners.get(r["url"], []),
                         )
                     )
         log.info("websearch (%s): %d mentions from %d results", self.provider, len(mentions), len(results))

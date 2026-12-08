@@ -383,3 +383,9 @@ def test_pages_download_while_slower_phrasings_are_still_searching(monkeypatch):
     assert time.perf_counter() - start < 1.4  # 1.0 s search + 0.1 s, not 1.0 + 0.5
     assert min(started.values()) - start < 0.5  # first pages started before the slow phrasing answered
     assert "rfscVS0vtbw" in ids  # its page finished while the slow phrasing was still running
+
+
+def test_page_owner_travels_with_its_mentions(monkeypatch):
+    monkeypatch.setitem(globals(), "REALPYTHON_HTML", '<meta property="og:site_name" content="Real Python">' + REALPYTHON_HTML)
+    first = run(TAVILY)[0]
+    assert first.site == "realpython.com" and first.owners == ["Real Python"]

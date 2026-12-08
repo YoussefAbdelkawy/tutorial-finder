@@ -143,6 +143,7 @@ class DevToSource(Source):
                     posted_at=posted_at,
                     start_s=link.start_s,
                     title=link.title,
+                    owners=[n for n in (user.get("name"), user.get("username")) if n],
                 )
             )
         return mentions
