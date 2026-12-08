@@ -284,3 +284,33 @@ def test_books_and_courses_are_ranked_next_to_videos(env):
     assert not card["is_playlist"] and card["jump_to_s"] is None
     git = next(r for r in body["results"] if r["video_id"] == GIT)
     assert git["kind"] == "video"
+
+
+def test_comments_and_captions_wait_together_not_one_after_the_other(env, monkeypatch):
+    import asyncio
+
+    from app import transcripts
+
+    client, _, _, settings = env
+    settings.transcript_jumps = True
+
+    def slow_captions(vid):
+        time.sleep(0.4)  # YouTube taking its time on the captions
+        return [{"s": 95, "t": "to undo a git commit use git revert"}] if vid == GIT else []
+
+    async def slow_youtube(request: httpx.Request) -> httpx.Response:
+        if request.url.path.endswith("/commentThreads"):
+            await asyncio.sleep(0.4)  # ...and on the comments
+            return httpx.Response(200, json={"items": []})
+        return youtube_handler(request)
+
+    async def http():
+        async with httpx.AsyncClient(transport=httpx.MockTransport(slow_youtube)) as c:
+            yield c
+
+    monkeypatch.setattr(transcripts, "fetch_transcript", slow_captions)
+    app.dependency_overrides[get_http] = http
+    body = client.get("/api/search", params={"q": "how to undo a git commit"}).json()
+    assert 0.4 <= body["timings"]["comments_and_captions"] < 0.75  # the slower of the two, not 0.8
+    git = next(r for r in body["results"] if r["video_id"] == GIT)
+    assert git["jump_to_s"] == 95
