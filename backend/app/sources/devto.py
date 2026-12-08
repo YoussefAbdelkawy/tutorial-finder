@@ -24,7 +24,8 @@ from app.cache import cached_fetch
 from app.sources.base import RawMention, Source, Tier
 from app.sources.text import has_word, html_to_text, query_words, trim_partial_tags
 from app.topics import DEFAULT, Topic
-from app.youtube_links import extract_youtube_links, watch_url
+from app.resources import context_around, find_links
+from app.youtube_links import watch_url
 
 log = logging.getLogger(__name__)
 
@@ -127,12 +128,11 @@ class DevToSource(Source):
         if article.get("published_at"):
             posted_at = datetime.fromisoformat(article["published_at"].replace("Z", "+00:00"))
         mentions = []
-        for video_id, start_s in extract_youtube_links(body):
-            i = body.find(video_id)
-            context = html_to_text(trim_partial_tags(body[max(0, i - 600): i + 300]))
+        for link in find_links(body, skip_host=article.get("url")):
+            context = html_to_text(trim_partial_tags(context_around(body, link.item_id) or ""))
             mentions.append(
                 RawMention(
-                    video_id=video_id,
+                    video_id=link.item_id,
                     source=self.name,
                     site=urlsplit(article.get("url", "https://dev.to")).netloc,
                     tier=self.tier,
@@ -141,7 +141,9 @@ class DevToSource(Source):
                     author=user.get("username"),
                     upvotes=article.get("public_reactions_count"),
                     posted_at=posted_at,
-                    start_s=start_s,
+                    start_s=link.start_s,
+                    title=link.title,
+                    owners=[n for n in (user.get("name"), user.get("username")) if n],
                 )
             )
         return mentions

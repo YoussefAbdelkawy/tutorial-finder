@@ -1,13 +1,14 @@
 """What every source looks like, and what it hands back.
 
 A source (Hacker News, Stack Exchange, a forum...) takes a query and returns
-RawMention objects: one per YouTube video someone linked. The search
+RawMention objects: one per YouTube video, book, course, article or repo
+someone linked (video_id holds a resource ID for those, see app/resources.py). The search
 orchestrator (step 2.10) runs every configured source the same way, so adding
 a source means writing one subclass and nothing else.
 """
 
 from abc import ABC, abstractmethod
-from dataclasses import dataclass
+from dataclasses import dataclass, field
 from datetime import datetime
 from enum import IntEnum
 
@@ -52,6 +53,8 @@ class RawMention:
     upvotes: int | None = None
     posted_at: datetime | None = None
     start_s: int | None = None  # start time from the link, e.g. &t=90s
+    title: str | None = None  # a book, course, article or repo: the words it was linked with (app/resources.py)
+    owners: list[str] = field(default_factory=list)  # who the page says it belongs to (app/ownership.page_owners)
 
 
 class Source(ABC):

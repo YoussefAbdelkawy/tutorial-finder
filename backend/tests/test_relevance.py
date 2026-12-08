@@ -162,3 +162,28 @@ def test_only_the_best_keyword_matches_go_through_the_model(monkeypatch):
     scores = relevance.score_videos("blender donut", [None] * 4, texts, Recorder())
     assert set(seen) == {"blender donut", "blender donut tutorial", "blender modeling"}
     assert scores[2] == scores[3] == 0.0 and scores[0] > scores[1]
+
+
+def test_model_loads_once_when_several_threads_ask_at_the_same_time(monkeypatch):
+    import threading
+    import time
+
+    from app import relevance
+
+    loads = []
+
+    def slow_load():
+        loads.append(1)
+        time.sleep(0.05)
+        return "model"
+
+    monkeypatch.setattr(relevance, "_load", slow_load)
+    relevance.get_embedder.cache_clear()
+    got = []
+    threads = [threading.Thread(target=lambda: got.append(relevance.get_embedder())) for _ in range(4)]
+    for t in threads:
+        t.start()
+    for t in threads:
+        t.join()
+    relevance.get_embedder.cache_clear()
+    assert got == ["model"] * 4 and len(loads) == 1

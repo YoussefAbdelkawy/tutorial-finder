@@ -4,7 +4,7 @@
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1">
   <title>Tutorial Finder</title>
-  <meta name="description" content="Find the tutorial videos that real communities recommend, ranked by how well they match what you want to learn.">
+  <meta name="description" content="Find the videos, books, courses and repos that real communities recommend, ranked by how well they match what you want to learn.">
   <link rel="preconnect" href="https://fonts.googleapis.com">
   <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
   <link href="https://fonts.googleapis.com/css2?family=Atkinson+Hyperlegible:ital,wght@0,400;0,700;1,400&display=swap" rel="stylesheet">
@@ -14,7 +14,7 @@
   <a class="skip" href="#results">Skip to results</a>
   <header class="top">
     <p class="brand">Tutorial Finder</p>
-    <p class="tagline">Videos that people on Stack Exchange, Hacker News, forums and curated lists actually recommend.</p>
+    <p class="tagline">Videos, books, courses and repos that people on Reddit, Stack Exchange, Hacker News, forums and curated lists actually recommend.</p>
   </header>
 
   <main>
@@ -23,14 +23,15 @@
       <div class="ask-row">
         <input id="q" name="q" type="search" autocomplete="off" spellcheck="true" minlength="2" maxlength="200"
                required placeholder="how to undo a git commit" aria-describedby="q-hint">
-        <button type="submit">Find videos</button>
+        <button type="submit">Find</button>
       </div>
       <p id="q-hint" class="hint">Any topic works: coding, guitar, sourdough, stand-up. Typos are fixed for you.</p>
     </form>
 
     <div id="status" class="status" role="status" aria-live="polite"></div>
     <p id="note" class="note" hidden></p>
-    <div id="levels" class="levels" role="group" aria-label="Show videos for level" hidden></div>
+    <div id="kinds" class="levels" role="group" aria-label="Show only this kind of result" hidden></div>
+    <div id="levels" class="levels" role="group" aria-label="Show results for level" hidden></div>
     <fieldset id="filters" class="filters" hidden>
       <legend>Only show videos that</legend>
       <label><input type="checkbox" name="captions"> have captions written by a person</label>
@@ -39,14 +40,14 @@
     </fieldset>
     <section id="empty" class="empty" hidden aria-labelledby="empty-title">
       <h2 id="empty-title">Not enough recommendations yet</h2>
-      <p>No one on the sites we check has recommended a video for this yet. Try:</p>
+      <p>No one on the sites we check has recommended a video, book or course for this yet. Try:</p>
       <ul>
         <li>Fewer or broader words, like "sourdough" instead of "sourdough with rye starter at high altitude"</li>
         <li>The common name of the tool or skill, like "git rebase" or "guitar barre chords"</li>
         <li>Checking the spelling of names</li>
       </ul>
     </section>
-    <ol id="results" class="results" aria-label="Ranked videos"></ol>
+    <ol id="results" class="results" aria-label="Ranked results"></ol>
   </main>
 
   <template id="card">

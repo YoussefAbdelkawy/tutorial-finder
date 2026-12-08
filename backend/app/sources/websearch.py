@@ -24,7 +24,9 @@ from app.config import Settings
 from app.sources.base import RawMention, Source, Tier
 from app.sources.text import html_to_text, strip_scripts, trim_partial_tags
 from app.topics import Topic
-from app.youtube_links import extract_youtube_links, watch_url
+from app.ownership import page_owners
+from app.resources import context_around, find_links
+from app.youtube_links import watch_url
 
 log = logging.getLogger(__name__)
 
@@ -36,11 +38,12 @@ _tavily_out_of_credits = False  # once Tavily says so, use Serper (if there's a 
 MAX_RESULTS = 10
 PAGES_TO_DOWNLOAD = 12
 
-# Different phrasings find different pages: "best ... videos" finds roundup
-# articles, "reddit" finds forum threads, and the plain query finds course pages.
+# Different phrasings find different pages: "best resources" finds roundup
+# articles that list books, courses and videos together, "reddit" finds forum
+# threads, and "youtube tutorial" finds pages that embed videos.
 QUERY_VARIANTS = (
     "{q} youtube tutorial recommended",
-    "best youtube videos to learn {q}",
+    "best resources to learn {q} books courses videos",
     "{q} youtube reddit",
 )
 # When the topic names a subreddit, the reddit phrasing asks for it by name
@@ -51,7 +54,8 @@ SUBREDDIT_VARIANT = "{q} youtube reddit r/{sub}"
 
 def query_variants(query: str, topic: Topic) -> list[str]:
     """The phrasings to search for, the reddit one aimed at the topic's main subreddit if it has one."""
-    variants = [v.format(q=query) for v in QUERY_VARIANTS]
+    subject = query[len("learn "):] if query.lower().startswith("learn ") else query  # not "to learn learn python"
+    variants = [v.format(q=subject if "to learn {q}" in v else query) for v in QUERY_VARIANTS]
     if topic.subreddits:
         variants[-1] = SUBREDDIT_VARIANT.format(q=query, sub=topic.subreddits[0])
     return variants
@@ -151,26 +155,29 @@ class WebSearchSource(Source):
         wait = max(first_answer + PAGES_TOTAL_S - loop.time(), LAST_PAGES_S) if downloads else 0
         pages = await self._collect(downloads, wait)
         page_html = {url: strip_scripts(p) for url, p in pages.items()}
+        owners = {url: page_owners(p) for url, p in pages.items()}  # before scripts go: JSON-LD names the owner
 
         mentions: list[RawMention] = []
         for r in results:
             seen: set[str] = set()
             # The page itself first (more links, more context), then the snippet.
             for text, is_html in ((page_html.get(r["url"]), True), (r["snippet"], False)):
-                for video_id, start_s in extract_youtube_links(text):
-                    if video_id in seen:
+                for link in find_links(text, skip_host=r["url"]):
+                    if link.item_id in seen:
                         continue
-                    seen.add(video_id)
-                    context = _context(text, video_id) if is_html else r["snippet"]
+                    seen.add(link.item_id)
+                    context = _context(text, link.item_id) if is_html else r["snippet"]
                     mentions.append(
                         RawMention(
-                            video_id=video_id,
+                            video_id=link.item_id,
                             source=self.name,
                             site=_host(r["url"]),
                             tier=tier_for(r["url"]),
                             url=r["url"],
                             text_snippet=f"[{r['title']}] {context}"[:SNIPPET_CHARS],
-                            start_s=start_s,
+                            start_s=link.start_s,
+                            title=link.title,
+                            owners=owners.get(r["url"], []),
                         )
                     )
         log.info("websearch (%s): %d mentions from %d results", self.provider, len(mentions), len(results))
@@ -252,12 +259,10 @@ class WebSearchSource(Source):
         return data["html"]
 
 
-def _context(markup: str, video_id: str, chars: int = 300) -> str:
-    """Plain text around the first place the video is linked in a page."""
-    i = markup.find(video_id)
-    if i < 0:
-        return ""
-    return html_to_text(trim_partial_tags(markup[max(0, i - chars * 2): i + chars]))
+def _context(markup: str, item_id: str, chars: int = 300) -> str:
+    """Plain text around the first place the video (or book, course...) is linked in a page."""
+    chunk = context_around(markup, item_id, chars * 2, chars)
+    return html_to_text(trim_partial_tags(chunk)) if chunk else ""
 
 
 async def _main(query: str) -> None:

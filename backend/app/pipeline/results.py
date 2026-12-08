@@ -6,6 +6,8 @@ Steps:
   1. Fix typos. If the same query was ranked recently, return those saved results
      (no API calls, well under a second).
   2. Otherwise collect mentions from every source (app/pipeline/search.py).
+     Mentions can be of videos, playlists, books, courses, articles or repos
+     (app/resources.py); they're all ranked together on one list.
   3. Fetch titles, lengths and dates from YouTube (skipped without a key or
      when the quota runs out; the results still come back, just plainer).
   4. Decide each mention's vote, score each video's relevance to the query,
@@ -34,6 +36,7 @@ from app.relevance import Embedder, keyword_relevance, score_videos, video_text
 from app.sources.base import Source
 from app.transcripts import find_moments
 from app.votes import classify_vote
+from app.resources import is_resource_id, kind_of, resource_url
 from app.youtube_links import is_playlist, watch_url
 from app.topics import load_topics
 from app.youtube_meta import decode_text, fetch_metadata, is_watchable
@@ -110,11 +113,13 @@ def _changes_fast(topic_name: str | None) -> bool:
 def _card(row: SearchResult, video: Video | None) -> dict:
     """One result as the frontend needs it."""
     published = _aware(video.published_at) if video else None
-    start = f"?t={row.jump_to_s}" if row.jump_to_s and not is_playlist(row.video_id) else ""  # youtu.be/ID?t=90
+    start = f"?t={row.jump_to_s}" if row.jump_to_s and kind_of(row.video_id) == "video" else ""  # youtu.be/ID?t=90
+    url = resource_url(row.video_id) if is_resource_id(row.video_id) else watch_url(row.video_id) + start
     return {
         "rank": row.rank,
         "video_id": row.video_id,
-        "url": watch_url(row.video_id) + start,
+        "kind": kind_of(row.video_id),  # video / playlist / book / course / article / repo
+        "url": url,
         "is_playlist": is_playlist(row.video_id),
         "title": decode_text(video.title) if video else None,  # rows saved before titles were decoded
         "channel": decode_text(video.channel) if video else None,
@@ -227,7 +232,7 @@ async def find_videos(
     lap("relevance")
 
     # What viewers say in the comments of the best matches (the only signal most everyday topics have).
-    best = sorted((i for i in ids if not is_playlist(i) and videos[i].status == "ok"), key=lambda i: -relevance.get(i, 0))
+    best = sorted((i for i in ids if kind_of(i) == "video" and videos[i].status == "ok"), key=lambda i: -relevance.get(i, 0))
     viewers = await viewer_mentions(session, client, settings.youtube_api_key, best[:COMMENT_CANDIDATES],
                                     {i: videos[i].channel_id for i in best[:COMMENT_CANDIDATES]})
     lap("comments")
@@ -236,9 +241,9 @@ async def find_videos(
         relevance,
         [MentionIn(video_id=m.video_id, source=m.source, site=m.site, tier=m.tier, url=m.url,
                    text=m.text_snippet or "", vote=votes[m.id], author=m.author, upvotes=m.upvotes,
-                   posted_at=_aware(m.posted_at), start_s=m.start_s) for m in mentions] + viewers,
+                   posted_at=_aware(m.posted_at), start_s=m.start_s, owners=m.owners or []) for m in mentions] + viewers,
         {i: VideoIn(i, title=v.title, duration_s=v.duration_s, published_at=_aware(v.published_at), status=v.status,
-                    channel=v.channel, view_count=v.view_count)
+                    channel=v.channel, view_count=v.view_count, channel_id=v.channel_id)
          for i, v in videos.items()},
         levels=ai.levels if ai is not None else None,
         changes_fast=_changes_fast(search.topic),
@@ -247,7 +252,7 @@ async def find_videos(
 
     # Nobody linked a time? Look for the moment in the captions (top few only, it's slow).
     if settings.transcript_jumps:
-        need = [r.video_id for r in ranked if not is_playlist(r.video_id) and not r.jump_to_s][:TRANSCRIPT_TOP]
+        need = [r.video_id for r in ranked if kind_of(r.video_id) == "video" and not r.jump_to_s][:TRANSCRIPT_TOP]
         moments = await find_moments(session, query_fixed, need, transcript_fetcher) if need else {}
         for r in ranked:
             if r.video_id in moments:
@@ -261,7 +266,7 @@ async def find_videos(
         session.add(SearchResult(
             search_id=search.id, video_id=r.video_id, rank=position, score=r.score, relevance=r.relevance,
             trust=r.trust, recommenders=r.recommenders, sites=r.sites, why=r.why, quotes=r.quotes,
-            warnings=r.warnings, jump_to_s=None if is_playlist(r.video_id) else r.jump_to_s,
+            warnings=r.warnings, jump_to_s=r.jump_to_s if kind_of(r.video_id) == "video" else None,
         ))
     session.commit()
     page = ResultsPage(search.id, query, query_fixed, search.topic, False, load_results(session, search, country),
@@ -278,13 +283,14 @@ async def _video_rows(
 ) -> dict[str, Video]:
     """A `videos` row for every ID (results point at it). Filled from YouTube when we can."""
     rows: dict[str, Video] = {}
-    if settings.youtube_api_key and ids:
+    youtube_ids = [i for i in ids if not is_resource_id(i)]  # books, courses... have no YouTube details
+    if settings.youtube_api_key and youtube_ids:
         try:
-            rows = await fetch_metadata(session, client, settings.youtube_api_key, ids)
+            rows = await fetch_metadata(session, client, settings.youtube_api_key, youtube_ids)
         except httpx.HTTPError as error:  # quota used up, network down...
             log.warning("search %s: YouTube details skipped: %r", search.id, error)
             search.sources_used = [*(search.sources_used or []), {"name": "youtube", "skipped": "details unavailable"}]
-    elif ids:
+    elif youtube_ids:
         search.sources_used = [*(search.sources_used or []), {"name": "youtube", "skipped": "no YouTube key in .env"}]
     missing = [i for i in ids if i not in rows]
     if missing:

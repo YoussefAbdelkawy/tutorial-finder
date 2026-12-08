@@ -172,6 +172,13 @@ def test_recommendations_still_win_between_close_matches():
     ("realpython.com", "Corey Schafer", False),
     ("news.ycombinator.com", "Fireship", False),
     ("gmu.edu", None, False),
+    ("howcast.com", "HowcastSportsFitness", True),  # one brand, several channels
+    ("www.howcast.com", "Howcast", True),
+    ("wikihow.com", "wikiHow Tech", True),
+    ("guitar.com", "Guitar Lessons 365", False),  # an English word, not a brand
+    ("music.com", "Music Theory Guy", False),
+    ("howcast.com", "Expert Village", False),
+    ("nerdwallet.com", "Nerd Snipe", False),  # the channel doesn't start with the whole brand
 ])
 def test_is_own_site(site, channel, own):
     assert is_own_site(site, channel) is own
@@ -253,3 +260,14 @@ def test_old_popular_recipe_beats_a_new_unwatched_one_but_old_code_videos_still_
     relevance = {"new": 0.75, "old": 0.75}
     assert ids(rank(relevance, mentions, videos, now=NOW, changes_fast=False)) == ["old", "new"]
     assert ids(rank(relevance, mentions, videos, now=NOW, changes_fast=True)) == ["new", "old"]
+
+
+def test_a_page_owned_by_the_channel_is_not_a_recommendation():
+    videos = {"own": VideoIn("own", title="Knife skills", channel="Jane Cooks", channel_id="UC" + "j" * 22),
+              "rec": VideoIn("rec", title="Knife skills basics", channel="Chef Tom")}
+    mentions = [m("own", site="janesblog.net", author=None, owners=["UC" + "j" * 22]),
+                m("own", site="reddit.com", author="janecooks"),
+                m("rec", site="seriouseats.com", author=None, owners=["Serious Eats"])]
+    out = {r.video_id: r for r in rank({"own": 0.8, "rec": 0.8}, mentions, videos, now=NOW)}
+    assert out["own"].recommenders == 0 and out["own"].trust == 0
+    assert out["rec"].recommenders == 1

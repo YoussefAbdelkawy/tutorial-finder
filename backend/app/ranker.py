@@ -23,9 +23,11 @@
   never below SLOW_AGE_FLOOR); otherwise it cancelled out popularity, since
   views pile up over the years.
 
-A website that belongs to the video's own channel (turbotax.intuit.com for
-TurboTax, kevinstratvert.com for Kevin Stratvert) is promoting, not
-recommending, so its mention keeps the video as a candidate but adds no trust.
+A mention from the video's own maker is promoting, not recommending, so it
+keeps the video as a candidate but adds no trust: a site with the channel's
+name (howcast.com for HowcastSportsFitness), a page whose author, site name or
+own social links are the channel, or a user posting under the channel's name
+(app/ownership.py).
 
 Removed or private videos are dropped. Re-uploads (same title and about the
 same length, or same title and channel) are merged into one card so their
@@ -42,6 +44,7 @@ from dataclasses import dataclass, field, replace
 from datetime import UTC, datetime
 
 from app.levels import detect_level
+from app.ownership import is_own_site, is_self_promotion  # noqa: F401 - is_own_site re-exported for tests
 from app.sources.base import Tier
 
 HALF_LIFE_YEARS = 3.0
@@ -80,6 +83,7 @@ class MentionIn:
     upvotes: int | None = None
     posted_at: datetime | None = None
     start_s: int | None = None  # the person linked to this second of the video
+    owners: list[str] = field(default_factory=list)  # who the page says it belongs to (app/ownership.py)
 
 
 @dataclass
@@ -91,6 +95,7 @@ class VideoIn:
     status: str = "ok"
     channel: str | None = None
     view_count: int | None = None
+    channel_id: str | None = None
 
 
 @dataclass
@@ -141,28 +146,6 @@ def _is_page(m: MentionIn) -> bool:
 def person_key(m: MentionIn) -> tuple[str, str]:
     """Who said it. A web page has no author, so the page's site counts as one person."""
     return (m.source, (m.author or m.site).lower())
-
-
-# Parts of a host name that say nothing about who owns it.
-_GENERIC_HOST_PARTS = frozenset(
-    "www m en blog blogs docs help support learn app apps shop store forum forums news com org net edu gov co io "
-    "uk us ca au de fr in ai dev tv me info".split()
-)
-
-
-def is_own_site(site: str | None, channel: str | None) -> bool:
-    """True when the site's name and the channel's name match (kevinstratvert.com and "Kevin Stratvert")."""
-    owner = re.sub(r"[^a-z0-9]", "", (channel or "").lower())
-    if len(owner) < 4 or not site:
-        return False
-    for part in site.lower().split("."):
-        part = part.replace("-", "")
-        if len(part) < 4 or part in _GENERIC_HOST_PARTS:
-            continue
-        # most of the channel name ("mdecks" in "mDecks Music"), not one shared word ("python" in "Python Simplified")
-        if (part in owner and len(part) >= len(owner) / 2) or (len(owner) >= 6 and owner in part):
-            return True
-    return False
 
 
 def _title_key(title: str | None) -> str:
@@ -257,9 +240,10 @@ def rank(
     changes_fast: bool = True,  # False for topics where old videos stay good (cooking, music...)
 ) -> list[Ranked]:
     now = now or datetime.now(UTC)
-    # A channel's own website linking its videos is promotion: a candidate, not a recommendation.
+    # The video's own maker linking it is promotion: a candidate, not a recommendation.
     mentions = [
-        replace(m, tier=Tier.SEARCH) if videos.get(m.video_id) and is_own_site(m.site, videos[m.video_id].channel) else m
+        replace(m, tier=Tier.SEARCH) if (v := videos.get(m.video_id)) and m.tier != Tier.SEARCH
+        and is_self_promotion(m.site, m.author, m.owners, v.channel, v.channel_id) else m
         for m in mentions
     ]
     counts: dict[str, int] = defaultdict(int)
