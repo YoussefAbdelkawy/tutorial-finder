@@ -85,6 +85,7 @@ async def fetch_metadata(
 
 
 COUNTS_SINCE = datetime(2026, 12, 8, 13, 0, tzinfo=UTC)  # when like_count and comment_count started being saved
+SUMMARY_SINCE = datetime(2026, 12, 9, 6, 0, tzinfo=UTC)  # when summaries stopped quoting sales talk
 
 
 def _is_fresh(row: Video, fresh_after: datetime) -> bool:
@@ -95,6 +96,8 @@ def _is_fresh(row: Video, fresh_after: datetime) -> bool:
         fetched = fetched.replace(tzinfo=UTC)
     if fetched < COUNTS_SINCE and len(row.video_id) == 11 and row.like_count is None and row.comment_count is None:
         return False  # saved before likes and comment totals were kept
+    if fetched < SUMMARY_SINCE and row.status == "ok" and row.summary:
+        return False  # its "what's in it" may be sales talk: read the description again (1 unit per 50 videos)
     return fetched > fresh_after
 
 
