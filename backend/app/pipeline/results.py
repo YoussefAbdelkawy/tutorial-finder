@@ -15,6 +15,7 @@ Steps:
   5. Save the scores and results, so the next identical search is instant.
 """
 
+import asyncio
 import logging
 import time
 from dataclasses import asdict, dataclass, field
@@ -45,7 +46,7 @@ log = logging.getLogger(__name__)
 
 MAX_RESULTS = 30
 COMMENT_CANDIDATES = 20  # read the comments of this many best matches (1 YouTube quota unit each)
-TRANSCRIPT_TOP = 3  # look inside the captions of this many top videos
+TRANSCRIPT_CANDIDATES = 5  # look inside the captions of this many best matches (fetched in parallel)
 
 
 @dataclass
@@ -231,11 +232,17 @@ async def find_videos(
 
     lap("relevance")
 
-    # What viewers say in the comments of the best matches (the only signal most everyday topics have).
+    # What viewers say in the comments of the best matches (the only signal most everyday topics have),
+    # and, at the same time, the moment in the captions of the best matches nobody linked a time for.
+    # Both wait on YouTube, so running them together costs the slower one instead of the sum.
     best = sorted((i for i in ids if kind_of(i) == "video" and videos[i].status == "ok"), key=lambda i: -relevance.get(i, 0))
-    viewers = await viewer_mentions(session, client, settings.youtube_api_key, best[:COMMENT_CANDIDATES],
+    comments_task = viewer_mentions(session, client, settings.youtube_api_key, best[:COMMENT_CANDIDATES],
                                     {i: videos[i].channel_id for i in best[:COMMENT_CANDIDATES]})
-    lap("comments")
+    linked = {m.video_id for m in mentions if m.start_s}
+    need = [i for i in best if i not in linked][:TRANSCRIPT_CANDIDATES] if settings.transcript_jumps else []
+    captions_task = find_moments(session, query_fixed, need, transcript_fetcher) if need else _no_moments()
+    viewers, moments = await asyncio.gather(comments_task, captions_task)
+    lap("comments_and_captions")
 
     ranked = rank(
         relevance,
@@ -248,16 +255,10 @@ async def find_videos(
         levels=ai.levels if ai is not None else None,
         changes_fast=_changes_fast(search.topic),
     )[:MAX_RESULTS]
+    for r in ranked:
+        if not r.jump_to_s and r.video_id in moments:
+            r.jump_to_s = moments[r.video_id]  # nobody linked a time: the moment found in the captions
     lap("scoring")
-
-    # Nobody linked a time? Look for the moment in the captions (top few only, it's slow).
-    if settings.transcript_jumps:
-        need = [r.video_id for r in ranked if kind_of(r.video_id) == "video" and not r.jump_to_s][:TRANSCRIPT_TOP]
-        moments = await find_moments(session, query_fixed, need, transcript_fetcher) if need else {}
-        for r in ranked:
-            if r.video_id in moments:
-                r.jump_to_s = moments[r.video_id]
-        lap("captions")
 
     session.execute(delete(SearchResult).where(SearchResult.search_id == search.id))
     for position, r in enumerate(ranked, start=1):
@@ -276,6 +277,10 @@ async def find_videos(
     log.info("search %s %r: %d mentions, %d videos, %d ranked, seconds %s",
              search.id, query, len(mentions), len(ids), len(ranked), timings)
     return page
+
+
+async def _no_moments() -> dict[str, int]:
+    return {}
 
 
 async def _video_rows(
