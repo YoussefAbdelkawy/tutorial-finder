@@ -319,3 +319,16 @@ def test_likes_on_it_worked_comments_count_and_are_shown():
     assert out["liked"].why == "3 of the top 100 comments say it worked or helped. 12.0k people liked those comments"
     assert out["quiet"].why == "3 of the top 100 comments say it worked or helped"
     assert out["liked"].details["viewers"]["likes"] == 12000
+
+
+def test_asked_level_reorders_and_a_guess_is_marked_as_one():
+    videos = {"easy": VideoIn("easy", title="Python for beginners"), "hard": VideoIn("hard", title="Python decorators"),
+              "plain": VideoIn("plain", title="Python lists")}
+    mentions = [m(v, author=f"u{v}") for v in videos]
+    relevance = {"easy": 0.82, "hard": 0.8, "plain": 0.8}
+    assert ids(rank(relevance, mentions, videos, now=NOW))[0] == "easy"
+    out = rank(relevance, mentions, videos, now=NOW, asked="advanced", guessed_levels={"hard": "advanced"})
+    assert ids(out)[0] == "hard"
+    by_id = {r.video_id: r for r in out}
+    assert by_id["hard"].level == "advanced" and by_id["hard"].details["level_basis"] == "guessed"
+    assert by_id["easy"].details["level_basis"] == "stated" and by_id["plain"].details["level_basis"] is None

@@ -43,7 +43,7 @@ from collections.abc import Iterable
 from dataclasses import dataclass, field, replace
 from datetime import UTC, datetime
 
-from app.levels import detect_level
+from app.levels import detect_level, level_boost
 from app.ownership import is_own_site, is_self_promotion  # noqa: F401 - is_own_site re-exported for tests
 from app.sources.base import Tier
 
@@ -104,6 +104,7 @@ class VideoIn:
     view_count: int | None = None
     channel_id: str | None = None
     about: str | None = None  # the channel's handle and description, lowercase (app/channel_about.py)
+    summary: list[str] = field(default_factory=list)  # "what's in it" lines from the description
 
 
 @dataclass
@@ -262,6 +263,8 @@ def rank(
     levels: dict[str, str] | None = None,  # levels decided elsewhere (Claude mode) win over the rules
     changes_fast: bool = True,  # False for topics where old videos stay good (cooking, music...)
     comments_read: dict[str, int] | None = None,  # how many YouTube comments were read per video
+    asked: str | None = None,  # the level the search asks for (levels.asked_level), if any
+    guessed_levels: dict[str, str] | None = None,  # the model's guess where nothing states a level (levels.guess_levels)
 ) -> list[Ranked]:
     now = now or datetime.now(UTC)
     # The video's own maker linking it is promotion: a candidate, not a recommendation.
@@ -346,7 +349,13 @@ def rank(
         thin = len(people) == 1 and all(
             (m.vote == "none" or m.source in LIST_SOURCES) and m.tier != Tier.VIEWER and Tier(m.tier).recommends
             for m in people.values())
+        level = (levels or {}).get(vid) or detect_level(video.title if video else None, [m.text for m in ms],
+                                                        video.summary if video else ())
+        level_basis = "stated" if level != "unclear" else None
+        if level == "unclear" and (guessed_levels or {}).get(vid):
+            level, level_basis = guessed_levels[vid], "guessed"
         score = (rel ** RELEVANCE_POWER * trust_boost(trust) * popularity(views, most_views)
+                 * level_boost(asked, level)
                  * (THIN_EVIDENCE if thin else 1.0)
                  * (age_factor(published, now, VIDEO_AGE_FLOOR) if changes_fast
                     else age_factor(published, now, SLOW_AGE_FLOOR, SLOW_HALF_LIFE_YEARS)))
@@ -364,13 +373,14 @@ def rank(
                          sum(1 for m in critics if m.tier != Tier.VIEWER),  # viewers' complaints: "had problems"
                          popular=(views or 0) >= POPULAR_VIEWS, viewers=viewers_for, read=read,
                          problems=len(viewer_critics), agree=agree),
-                level=(levels or {}).get(vid) or detect_level(video.title if video else None, [m.text for m in ms]),
+                level=level,
                 quotes=quotes,
                 warnings=warnings,
                 merged_ids=group[1:],
                 jump_to_s=jump_point(m for m in ms if m.vote != "against" and m.video_id == vid),
                 details={"viewers": {"for": viewers_for, "against": len(viewer_critics), "read": read,
                                      "likes": agree},
+                         "level_basis": level_basis,
                          "more_quotes": more},
             )
         )

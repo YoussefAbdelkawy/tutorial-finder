@@ -5,6 +5,13 @@ from app.youtube_links import is_playlist
 
 
 @pytest.mark.parametrize("url, rid, title", [
+    ("https://www.guitartricks.com/", "course:guitartricks.com", "Guitar Tricks"),
+    ("https://www.halleonard.com/product/697281/hal-leonard-guitar-method", "book:halleonard.com/product/697281", "Hal leonard guitar method"),
+    ("https://creatureartteacher.com/product/how-to-draw-horses/", "course:creatureartteacher.com/product/how-to-draw-horses", "How to draw horses"),
+    ("https://www.fender.com/play/lessons", "course:fender.com/play", "Fender Play"),
+    ("https://jane.teachable.com/p/watercolor-basics", "course:jane.teachable.com/p/watercolor-basics", "Watercolor basics"),
+    ("https://www.wanikani.com/", "course:wanikani.com", "WaniKani"),
+    ("https://www.guidetojapanese.org/learn/grammar", "book:guidetojapanese.org", "Tae Kim's Guide to Learning Japanese"),
     ("https://www.proko.com/course/figure-drawing-fundamentals", "course:proko.com/course/figure-drawing-fundamentals", "Figure drawing fundamentals"),
     ("https://drawabox.com/lesson/1", "course:drawabox.com", "Drawabox"),
     ("https://www.barnesandnoble.com/w/figure-drawing-for-all-its-worth-andrew-loomis/1100458395?ean=1",
