@@ -101,23 +101,31 @@ LEVEL_EXAMPLES = {
                  "an expert deep dive into the details and internals",
                  "master difficult professional-level concepts and optimisation"],
 }
-GUESS_MIN_SIMILARITY = 0.30
-GUESS_MARGIN = 0.05
+GUESS_MIN_SIMILARITY = 0.33
+GUESS_MARGIN = 0.06
+
+
+def mixed_title(title: str | None) -> bool:
+    """A title that names two levels ("SQL Advanced Topics For Beginners") stays unclear: no guess either."""
+    lower = (title or "").lower().replace("’", "'")
+    return sum(1 for level in LEVELS if any(re.search(p, lower) for p in _CUES[level])) > 1
 
 
 def guess_levels(texts: dict[str, str], embedder) -> dict[str, str]:
     """id -> level the model is fairly sure of, from each result's title and summary. Unsure ones are left out."""
     if embedder is None or not texts:
         return {}
+    import numpy as np  # comes with sentence-transformers (requirements-ml.txt)
+
     flat = [(level, sentence) for level in LEVELS for sentence in LEVEL_EXAMPLES[level]]
     ids = list(texts)
     vectors = embedder.encode([s for _, s in flat] + [texts[i] for i in ids])
-    examples, items = vectors[:len(flat)], vectors[len(flat):]
+    vectors = np.asarray(vectors, dtype=np.float32)
+    sims = vectors[len(flat):] @ vectors[:len(flat)].T  # normalised vectors: dot product = cosine
+    groups = np.asarray([LEVELS.index(level) for level, _ in flat])
     out = {}
-    for item_id, vector in zip(ids, items):
-        best = {level: 0.0 for level in LEVELS}
-        for (level, _), example in zip(flat, examples):
-            best[level] = max(best[level], sum(x * y for x, y in zip(vector, example)))
+    for item_id, row in zip(ids, sims):
+        best = {level: float(row[groups == n].max()) for n, level in enumerate(LEVELS)}
         ranked = sorted(LEVELS, key=lambda lv: -best[lv])
         if best[ranked[0]] >= GUESS_MIN_SIMILARITY and best[ranked[0]] - best[ranked[1]] >= GUESS_MARGIN:
             out[item_id] = ranked[0]
