@@ -27,7 +27,7 @@ from app.sources.text import html_to_text, strip_scripts, trim_partial_tags
 from app.topics import Topic
 from app.ownership import page_owners
 from app import shortlinks
-from app.resources import context_around, find_links
+from app.resources import classify, context_around, find_links
 from app.youtube_links import watch_url
 
 log = logging.getLogger(__name__)
@@ -104,6 +104,17 @@ def tier_for(url: str) -> Tier:
     return Tier.ARTICLE
 
 
+
+def _page_title(title: str | None) -> str | None:
+    """The search result's title, unless it is just the address ("https://www.udemy.com/course/...")."""
+    title = (title or "").strip()
+    if not title or re.match(r"(?:https?://|www\.)", title) or (" " not in title and "/" in title):
+        return None
+    # Page-title clutter: "Online Course: X from Pluralsight | Class Central" -> "X from Pluralsight"
+    title = re.sub(r"^(?:online course|course|book|free course)\s*:\s*", "", title, flags=re.I)
+    title = re.sub(r"\s+[|\u2013\u2014-]\s+[^|\u2013\u2014-]{2,40}$", "", title).strip(" \"'\u201c\u201d")
+    return title or None
+
 class WebSearchSource(Source):
     name = "websearch"
     tier = Tier.ARTICLE  # default; each mention gets its own tier from tier_for()
@@ -151,7 +162,9 @@ class WebSearchSource(Source):
                     continue  # the same page from two phrasings is read once
                 seen_urls.add(url)
                 results.append(r)
-                if not _matches(_host(url), NO_DOWNLOAD_HOSTS) and len(downloads) < PAGES_TO_DOWNLOAD:
+                if _matches(_host(url), NO_DOWNLOAD_HOSTS + SOCIAL_HOSTS):
+                    continue  # never downloaded; social pages are app code with no links in them anyway
+                if len(downloads) < PAGES_TO_DOWNLOAD:
                     downloads[asyncio.ensure_future(self._download(url))] = url
         if len(errors) == len(searches):
             raise errors[0]  # every phrasing failed: let the orchestrator report why
@@ -170,8 +183,21 @@ class WebSearchSource(Source):
         mentions: list[RawMention] = []
         for r in results:
             seen: set[str] = set()
-            # The page itself first (more links, more context), then the snippet.
-            for text, is_html in ((page_html.get(r["url"]), True), (r["snippet"], False)):
+            host = _host(r["url"])
+            # The result is itself a book or course page ("How to Draw Horses Course"): a candidate the
+            # search engine found, not a recommendation, so it counts like a video search match.
+            itself = classify(r["url"])
+            if itself is not None and itself.kind in ("book", "course"):
+                seen.add(itself.id)
+                mentions.append(RawMention(
+                    video_id=itself.id, source=self.name, site=host, tier=Tier.SEARCH, url=r["url"],
+                    text_snippet=f"[{r['title']}] {r['snippet']}"[:SNIPPET_CHARS], title=_page_title(r["title"]) or itself.title,
+                ))
+            # The page itself first (more links, more context): as downloaded, else the copy the search
+            # service sent with the result (Tavily's raw_content, Markdown), then the snippet.
+            raw = None if _matches(host, NO_DOWNLOAD_HOSTS + SOCIAL_HOSTS) else r.get("raw")
+            page = page_html.get(r["url"]) or raw
+            for text, is_html in ((page, True), (r["snippet"], False)):
                 for link in find_links(text, skip_host=r["url"]):
                     if link.item_id in seen:
                         continue
@@ -212,7 +238,10 @@ class WebSearchSource(Source):
 
     async def _search_with(self, provider: str | None, q: str, youtube_only: bool, max_results: int) -> list[dict]:
         if provider == "tavily":
-            request = {"query": q, "max_results": max_results, "search_depth": "basic"}
+            # raw_content brings each page's text with the result, so a page too slow to download in
+            # time (most of the best "resources" lists) is still read. Same 1 credit per search.
+            request = {"query": q, "max_results": max_results, "search_depth": "basic",
+                       "include_raw_content": "markdown"}
             request["include_domains" if youtube_only else "exclude_domains"] = list(SKIP_HOSTS)
             headers = {"Authorization": f"Bearer {self.settings.tavily_api_key}"}
             url = TAVILY_URL
@@ -228,8 +257,8 @@ class WebSearchSource(Source):
 
         data = await (cached_fetch(self.cache, f"{self.name}:{provider}", request, call) if self.cache else call())
         if provider == "tavily":
-            return [{"url": r.get("url", ""), "title": r.get("title", ""), "snippet": r.get("content", "")}
-                    for r in data.get("results", [])]
+            return [{"url": r.get("url", ""), "title": r.get("title", ""), "snippet": r.get("content", ""),
+                     "raw": (r.get("raw_content") or "")[:MAX_PAGE_BYTES]} for r in data.get("results", [])]
         return [{"url": r.get("link", ""), "title": r.get("title", ""), "snippet": r.get("snippet", "")}
                 for r in data.get("organic", [])]
 
