@@ -43,7 +43,7 @@ _CUES = {
         r"\bafter (?:the|learning the) basics\b", r"\bpart 2\b",
     ],
     "advanced": [
-        r"\badvanced\b", r"\bdeep[- ]dive\b", r"\binternals\b", r"\bunder the hood\b", r"\bexpert\b",
+        r"\badvanced?\b", r"\bdeep[- ]dive\b", r"\binternals\b", r"\bunder the hood\b", r"\bexpert\b",
         r"\bmasterclass\b", r"\bin[- ]depth\b", r"\bperformance tuning\b", r"\boptimi[sz]ation\b",
         r"\bfor experienced\b", r"\bsenior\b", r"\bassumes? (?:you know|familiarity)\b", r"\bgraduate\b",
     ],

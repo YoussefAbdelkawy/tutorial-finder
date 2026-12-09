@@ -107,3 +107,8 @@ def test_a_title_naming_two_levels_gets_no_guess():
     assert mixed_title("SQL Advanced Topics For Beginners")
     assert not mixed_title("Python for Beginners - Full Course")
     assert not mixed_title(None)
+
+
+def test_advance_without_the_d_still_says_advanced():
+    from app.levels import detect_level
+    assert detect_level("Advance Python-Decorators Indepth Implementation") == "advanced"

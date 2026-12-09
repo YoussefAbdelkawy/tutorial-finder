@@ -112,7 +112,10 @@ def _page_title(title: str | None) -> str | None:
     title = (title or "").strip()
     if not title or re.match(r"(?:https?://|www\.)", title) or (" " not in title and "/" in title):
         return None
-    return title
+    # Page-title clutter: "Online Course: X from Pluralsight | Class Central" -> "X from Pluralsight"
+    title = re.sub(r"^(?:online course|course|book|free course)\s*:\s*", "", title, flags=re.I)
+    title = re.sub(r"\s+[|\u2013\u2014-]\s+[^|\u2013\u2014-]{2,40}$", "", title).strip(" \"'\u201c\u201d")
+    return title or None
 
 class WebSearchSource(Source):
     name = "websearch"
