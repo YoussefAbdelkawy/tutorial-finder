@@ -214,8 +214,10 @@ async def find_videos(
     outcome = await run_search(session, query, client=client, settings=settings, sources=sources,
                                on_early=early if on_preview is not None else None)
     lap("sources")
+    early_comments = None
     if preview is not None:
-        await preview  # usually long done; its YouTube details are now saved, so the next step reuses them
+        # Usually long done; its YouTube details are now saved, so the next step reuses them.
+        early_comments = await preview
     search = session.get(Search, outcome.search_id)
     mentions = list(session.scalars(
         select(Mention).join(SearchMention, SearchMention.mention_id == Mention.id)
@@ -263,6 +265,8 @@ async def find_videos(
     # and, at the same time, the moment in the captions of the best matches nobody linked a time for.
     # Both wait on YouTube, so running them together costs the slower one instead of the sum.
     best = sorted((i for i in ids if kind_of(i) == "video" and videos[i].status == "ok"), key=lambda i: -relevance.get(i, 0))
+    if early_comments is not None:
+        await early_comments  # comments the preview started reading: now saved, so the call below reuses them
     comments_read: dict[str, int] = {}
     comments_task = viewer_mentions(session, client, settings.youtube_api_key, best[:COMMENT_CANDIDATES],
                                     {i: videos[i].channel_id for i in best[:COMMENT_CANDIDATES]}, comments_read,
@@ -339,8 +343,12 @@ async def _send_preview(
     raw: list[RawMention],
     embedder: Embedder | None | bool,
     country: str | None,
-) -> None:
-    """Rank the mentions found so far and hand them to on_preview. Never breaks the real search."""
+) -> asyncio.Future | None:
+    """Rank the mentions found so far and hand them to on_preview. Never breaks the real search.
+
+    Returns the reading of the best matches' comments, started here so it runs while web search is
+    still going; the full search waits for it and then finds those pages and votes already saved.
+    """
     start = time.perf_counter()
     try:
         topic = load_topics().detect(query_fixed)
@@ -400,8 +408,16 @@ async def _send_preview(
                            asked_level=asked_level(query_fixed),
                            timings={"preview": round(time.perf_counter() - start, 2)})
         await on_preview(page)
+        best = sorted((i for i in ids if kind_of(i) == "video" and videos[i].status == "ok" and videos[i].title),
+                      key=lambda i: -relevance.get(i, 0))[:COMMENT_CANDIDATES]
+        if settings.youtube_api_key and best:
+            model = await asyncio.to_thread(get_embedder) if embedder is True else embedder
+            return asyncio.ensure_future(viewer_mentions(
+                session, client, settings.youtube_api_key, best, {i: videos[i].channel_id for i in best},
+                embedder=model))
     except Exception as error:  # noqa: BLE001 - the full results still come
         log.warning("preview skipped: %r", error)
+    return None
 
 
 async def _no_moments() -> dict[str, int]:
