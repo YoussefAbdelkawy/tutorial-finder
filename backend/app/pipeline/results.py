@@ -122,9 +122,11 @@ def _card(row: SearchResult, video: Video | None) -> dict:
     published = _aware(video.published_at) if video else None
     start = f"?t={row.jump_to_s}" if row.jump_to_s and kind_of(row.video_id) == "video" else ""  # youtu.be/ID?t=90
     url = resource_url(row.video_id) if is_resource_id(row.video_id) else watch_url(row.video_id) + start
-    level = (video.level if video else None) or "unclear"
-    # A level an earlier search found stays on the video (see the save below); it was stated there.
-    level_basis = (row.details or {}).get("level_basis") or ("stated" if level != "unclear" else None)
+    details = row.details or {}
+    # This search's level (guesses live only here), else one an earlier search found stated (saved below).
+    found = details.get("level") if details.get("level") != "unclear" else None
+    level = found or (video.level if video else None) or "unclear"
+    level_basis = details.get("level_basis") if found else ("stated" if level != "unclear" else None)
     return {
         "rank": row.rank,
         "video_id": row.video_id,
@@ -152,8 +154,10 @@ def _card(row: SearchResult, video: Video | None) -> dict:
         "quotes": row.quotes,
         "warnings": row.warnings,
         "jump_to_s": row.jump_to_s,
+        "level_reason": details.get("level_reason") if found else None,  # 'The title says "for beginners"': why it has this level
         "level_basis": level_basis,  # "stated" (title, description, people) or "guessed"
         "viewers": (row.details or {}).get("viewers"),  # {"for", "against", "read"}: the comment sample behind "why"
+        "problems": details.get("problems", []),  # what the people who had problems said, both sides shown
         "more_quotes": (row.details or {}).get("more_quotes", []),  # each with "tone": for / against
     }
 
@@ -387,7 +391,8 @@ async def _send_preview(
                 continue
             row = SearchResult(video_id=r.video_id, rank=position, score=r.score, relevance=r.relevance,
                                trust=r.trust, recommenders=r.recommenders, sites=r.sites, why=r.why, quotes=r.quotes,
-                               warnings=r.warnings, jump_to_s=r.jump_to_s if kind_of(r.video_id) == "video" else None)
+                               warnings=r.warnings, jump_to_s=r.jump_to_s if kind_of(r.video_id) == "video" else None,
+                               details=r.details)
             card = _card(row, video)
             if video.level is None or r.level != "unclear":
                 card["level"] = r.level
