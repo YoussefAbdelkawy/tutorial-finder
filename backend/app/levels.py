@@ -17,6 +17,11 @@ How a level is decided, strongest evidence first:
    and summary with short descriptions of each level (guess_levels). It only
    answers when one level is clearly closer than the others, and the card
    says the level is a guess (level_basis "guessed").
+   Few titles say "intermediate". Words that usually mean "you know the
+   basics, now get better" (common mistakes, tips, techniques, exercises,
+   patterns, "improve your ...") count as intermediate, but only in the
+   title and only when no level is stated: "advanced techniques" stays
+   advanced, "10 beginner mistakes" stays beginner.
 3. Otherwise "unclear": a one-off how-to ("fix this error") has no level.
 
 A search can ask for a level ("advanced python decorators", "guitar for
@@ -49,6 +54,14 @@ _CUES = {
     ],
 }
 MIN_POINTS = 2
+
+# Weaker intermediate words, used only when the title states no level (rule 1 in the module notes).
+_IMPROVE_CUES = [
+    r"\bcommon mistakes\b", r"\bmistakes (?:to avoid|everyone makes|you'?re making)\b", r"\b(?:\d+ )?(?:pro )?tips\b",
+    r"\btechniques?\b", r"\bexercises?\b", r"\bdrills?\b", r"\bpractice routine\b", r"\bdesign patterns?\b",
+    r"\bpatterns\b", r"\bimprove your\b", r"\bget better at\b", r"\btake your .{1,20} to the next\b",
+    r"\bproject[- ]based\b", r"\bclean code\b", r"\brefactor(?:ing)?\b", r"\bpart [2-9]\b",
+]
 
 # Viewers saying their own level in a comment: "as a complete beginner", "too basic for me".
 _VIEWER_CUES = {
@@ -146,5 +159,8 @@ def detect_level(title: str | None, mentions: Iterable[str] = (), summary: Itera
     best = max(LEVELS, key=points.get)
     top = points[best]
     if top < MIN_POINTS or sum(1 for p in points.values() if p == top) > 1:
+        lower = (title or "").lower().replace("’", "'")
+        if not any(points.values()) and any(re.search(p, lower) for p in _IMPROVE_CUES):
+            return "intermediate"
         return "unclear"
     return best

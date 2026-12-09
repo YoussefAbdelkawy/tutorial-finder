@@ -112,3 +112,12 @@ def test_a_title_naming_two_levels_gets_no_guess():
 def test_advance_without_the_d_still_says_advanced():
     from app.levels import detect_level
     assert detect_level("Advance Python-Decorators Indepth Implementation") == "advanced"
+
+
+def test_improve_words_mean_intermediate_only_when_no_level_is_stated():
+    from app.levels import detect_level
+    assert detect_level("5 Common Mistakes When Playing Barre Chords") == "intermediate"
+    assert detect_level("Python Design Patterns in Practice") == "intermediate"
+    assert detect_level("Advanced Shading Techniques") == "advanced"
+    assert detect_level("10 Beginner Mistakes in Python") == "beginner"
+    assert detect_level("How to fix a merge conflict") == "unclear"
