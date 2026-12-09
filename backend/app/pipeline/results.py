@@ -29,6 +29,7 @@ from sqlalchemy.orm import Session
 from app import claude_mode
 from app.config import Settings
 from app.intent import apply_build_intent
+from app.repo_language import wrong_language_repos
 from app.levels import asked_level, guess_levels, mixed_title
 from app.models import Mention, MentionScore, Search, SearchMention, SearchResult, Video
 from app.pipeline.search import normalise, run_search
@@ -273,7 +274,13 @@ async def find_videos(
     # What each channel says about itself, so a page on its own site or company isn't counted as a fan.
     about_task = channel_about(session, client, settings.youtube_api_key,
                                [v.channel_id for i, v in videos.items() if v.channel_id and i in relevance])
-    viewers, moments, about = await asyncio.gather(comments_task, captions_task, about_task)
+    # Repos in another programming language than the search names ("python" search, JavaScript repo).
+    language_task = wrong_language_repos(session, client, settings.github_token, query_fixed,
+                                         [i for i in ids if kind_of(i) == "repo" and relevance.get(i, 0) > 0])
+    viewers, moments, about, wrong_language = await asyncio.gather(comments_task, captions_task, about_task,
+                                                                   language_task)
+    for item_id in wrong_language:
+        relevance[item_id] = 0.0
     lap("comments_and_captions")
 
     # Where nothing states a level, the model's guess from the title and summary (levels.py rule 2).
