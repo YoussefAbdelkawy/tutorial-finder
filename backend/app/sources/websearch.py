@@ -105,6 +105,14 @@ def tier_for(url: str) -> Tier:
     return Tier.ARTICLE
 
 
+
+def _page_title(title: str | None) -> str | None:
+    """The search result's title, unless it is just the address ("https://www.udemy.com/course/...")."""
+    title = (title or "").strip()
+    if not title or re.match(r"(?:https?://|www\.)", title) or (" " not in title and "/" in title):
+        return None
+    return title
+
 class WebSearchSource(Source):
     name = "websearch"
     tier = Tier.ARTICLE  # default; each mention gets its own tier from tier_for()
@@ -186,7 +194,7 @@ class WebSearchSource(Source):
                 seen.add(itself.id)
                 mentions.append(RawMention(
                     video_id=itself.id, source=self.name, site=host, tier=Tier.SEARCH, url=r["url"],
-                    text_snippet=f"[{r['title']}] {r['snippet']}"[:SNIPPET_CHARS], title=r["title"] or itself.title,
+                    text_snippet=f"[{r['title']}] {r['snippet']}"[:SNIPPET_CHARS], title=_page_title(r["title"]) or itself.title,
                 ))
             # The page itself first (more links, more context): as downloaded, else the copy the search
             # service sent with the result (Tavily's raw_content, Markdown), then the snippet.
