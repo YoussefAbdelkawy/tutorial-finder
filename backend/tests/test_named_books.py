@@ -33,3 +33,23 @@ def test_open_library_must_agree_on_title_and_author():
             return await look_up(None, client, [NamedBook(t, "Chad Robertson") for t in answers])
 
     assert asyncio.run(go()) == {NamedBook("Tartine Bread", "Chad Robertson"): ("book:openlibrary.org/works/OL1W", "Tartine Bread")}
+
+
+def test_a_cover_picture_link_to_amazon_gets_its_title_from_the_isbn():
+    import asyncio
+
+    import httpx
+
+    from app.named_books import isbn_titles
+
+    def handler(request):
+        if request.url.path == "/isbn/0823023745.json":
+            return httpx.Response(200, json={"title": "How to Draw Animals"})
+        return httpx.Response(404)
+
+    async def go():
+        async with httpx.AsyncClient(transport=httpx.MockTransport(handler)) as client:
+            return await isbn_titles(None, client, ["book:amazon.com/dp/0823023745", "book:amazon.com/dp/B07XYZ1234",
+                                                    "book:amazon.com/dp/1111111111"])
+
+    assert asyncio.run(go()) == {"book:amazon.com/dp/0823023745": "How to Draw Animals"}  # Kindle ASIN skipped, 404 none

@@ -15,6 +15,7 @@ Steps:
 import asyncio
 import re
 import logging
+from dataclasses import replace
 from urllib.parse import urlsplit
 
 import httpx
@@ -27,7 +28,7 @@ from app.sources.text import html_to_text, strip_scripts, trim_partial_tags
 from app.topics import Topic
 from app.ownership import page_owners
 from app import shortlinks
-from app.named_books import look_up, named_books
+from app.named_books import isbn_titles, look_up, named_books
 from app.resources import classify, context_around, find_links
 from app.youtube_links import watch_url
 
@@ -231,6 +232,12 @@ class WebSearchSource(Source):
                             owners=owners.get(r["url"], []),
                         )
                     )
+        # A book linked by its cover picture has no words: its ISBN names it.
+        titled = {m.video_id for m in mentions if m.title}
+        nameless = [m.video_id for m in mentions if not m.title and m.video_id not in titled]
+        found = await isbn_titles(self.cache, self.client, nameless) if nameless else {}
+        mentions = [replace(m, title=found[m.video_id]) if not m.title and m.video_id in found else m
+                    for m in mentions]
         log.info("websearch (%s): %d mentions from %d results", self.provider, len(mentions), len(results))
         return mentions
 
