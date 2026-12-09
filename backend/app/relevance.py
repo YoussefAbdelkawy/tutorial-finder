@@ -8,6 +8,9 @@ turns the query and each video's text (title, channel, what people said about
 it) into vectors, and relevance is their cosine similarity. The model is about
 90 MB, downloads once, runs on the CPU, and is loaded only once per process.
 
+Without PyTorch (small hosts like Vercel): the same model through onnxruntime,
+see app/onnx_embedder.py.
+
 Fallback (no install needed): the share of the query's subject words that
 appear in the video's text. Used when sentence-transformers isn't installed,
 the model can't be downloaded, or RELEVANCE_MODEL is empty.
@@ -69,14 +72,16 @@ get_embedder.cache_clear = _forget_embedder  # type: ignore[attr-defined] - same
 
 
 def _load() -> Embedder | None:
-    name = get_settings().relevance_model
+    settings = get_settings()
+    name = settings.relevance_model
     if not name:
         return None
     try:
+        if settings.relevance_engine == "onnx":
+            raise ImportError("ONNX asked for")
         from sentence_transformers import SentenceTransformer
     except ImportError:
-        log.warning("relevance: sentence-transformers not installed, using keyword matching")
-        return None
+        return _load_onnx(name, settings.model_cache_dir)
     try:
         # Already downloaded? Load it from disk without asking Hugging Face whether it changed:
         # those checks are several web requests on every server start.
@@ -89,6 +94,22 @@ def _load() -> Embedder | None:
             return None
     log.info("relevance: loaded %s", name)
     return _SentenceTransformerEmbedder(model)
+
+
+def _load_onnx(name: str, cache_dir: str) -> Embedder | None:
+    """The same model through onnxruntime, for hosts too small for PyTorch (see app/onnx_embedder.py)."""
+    try:
+        from app.onnx_embedder import OnnxEmbedder
+
+        model = OnnxEmbedder.load(name, cache_dir)
+    except ImportError:
+        log.warning("relevance: neither sentence-transformers nor onnxruntime installed, using keyword matching")
+        return None
+    except Exception as error:  # noqa: BLE001 - offline, bad name, no disk...
+        log.warning("relevance: couldn't load %s with onnxruntime (%r), using keyword matching", name, error)
+        return None
+    log.info("relevance: loaded %s with onnxruntime", name)
+    return model
 
 
 class _SentenceTransformerEmbedder:

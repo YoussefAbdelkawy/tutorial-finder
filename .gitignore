@@ -17,3 +17,6 @@ Thumbs.db
 # Local data
 data/
 benchmark.html
+
+# Downloaded model files (ONNX relevance model)
+.models/
