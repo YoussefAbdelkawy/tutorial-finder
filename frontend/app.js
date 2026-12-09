@@ -483,6 +483,23 @@ form.addEventListener("submit", (event) => {
   search(query);
 });
 
+// Light or dark: follows the computer until the person picks one, then remembers it.
+const themeButton = document.getElementById("theme");
+const darkNow = () => (document.documentElement.dataset.theme || (matchMedia("(prefers-color-scheme: dark)").matches ? "dark" : "light")) === "dark";
+function showTheme() {
+  const dark = darkNow();
+  themeButton.setAttribute("aria-label", dark ? "Switch to light mode" : "Switch to dark mode");
+  themeButton.querySelector("use").setAttribute("href", dark ? "#i-sun" : "#i-moon");
+}
+themeButton.addEventListener("click", () => {
+  const next = darkNow() ? "light" : "dark";
+  document.documentElement.dataset.theme = next;
+  try { localStorage.setItem("theme", next); } catch { /* private mode: just this visit */ }
+  showTheme();
+});
+matchMedia("(prefers-color-scheme: dark)").addEventListener("change", showTheme);
+showTheme();
+
 // The example searches under the box fill it in and run.
 document.querySelectorAll(".try").forEach((example) => {
   example.addEventListener("click", () => {
