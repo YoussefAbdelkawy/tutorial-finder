@@ -9,16 +9,20 @@ const template = document.getElementById("card");
 const note = document.getElementById("note");
 const empty = document.getElementById("empty");
 const panel = document.getElementById("filters");
-const levelBar = document.getElementById("levels");
+const levelPick = document.getElementById("level");
 const levelNote = document.getElementById("level-note");
 const kindBar = document.getElementById("kinds");
 const videoBox = document.getElementById("video-opts");
+const videoCount = document.getElementById("video-count");
 const clearButton = document.getElementById("clear");
-// What each kind of result is called, singular and plural, in the order the type chips appear.
+// What each kind of result is called, singular and plural.
 const KINDS = {
   video: ["Video", "Videos"], playlist: ["Playlist", "Playlists"], course: ["Course", "Courses"],
   book: ["Book", "Books"], article: ["Article", "Articles"], repo: ["GitHub repo", "GitHub repos"],
 };
+// The type tabs, always the same five, in this order. Playlists count as videos.
+const TABS = [["video", "Videos"], ["book", "Books"], ["course", "Courses"], ["article", "Articles"], ["repo", "Repos"]];
+const tabOf = (type) => (type === "playlist" ? "video" : type);
 const LEVELS = ["beginner", "intermediate", "advanced"];
 let current = [];
 let kind = "";
@@ -96,17 +100,22 @@ function facts(result) {
   return parts;
 }
 
-function said(item, cls) {
-  const li = document.createElement("li");
-  li.className = cls;
-  const q = document.createElement("q");
-  q.textContent = item.text;
+function source(item) {
   const from = document.createElement("a");
   from.href = item.url;
   from.target = "_blank";
   from.rel = "noopener";
   from.textContent = item.site;
-  li.append(q, " ", document.createTextNode(cls === "warning" ? "Warning on " : "On "), from);
+  return from;
+}
+
+// One thing someone said, with where they said it.
+function said(item, cls) {
+  const li = document.createElement("li");
+  li.className = cls;
+  const q = document.createElement("q");
+  q.textContent = item.text;
+  li.append(q, " ", source(item));
   return li;
 }
 
@@ -135,20 +144,17 @@ function picture(thumb, result, type) {
   const url = result.url || "";
   const site = host(url);
   const cover = document.createElement("span");
-  cover.className = `cover cover-${type}`;
+  cover.className = "cover";
   const icon = document.createElement("img");
   icon.className = "fav";
   icon.alt = "";
   icon.loading = "lazy";
   icon.src = `https://www.google.com/s2/favicons?domain=${encodeURIComponent(site)}&sz=64`;
   icon.addEventListener("error", () => icon.remove());
-  const name = document.createElement("span");
-  name.className = "cover-title";
-  name.textContent = result.title || site;
   const from = document.createElement("span");
   from.className = "cover-host";
-  from.textContent = `${KINDS[type]?.[0] || "Link"} on ${site}`;
-  cover.append(icon, name, from);
+  from.textContent = site;
+  cover.append(icon, from);
   thumb.append(cover);
   const queue = pictures(result, type);
   const next = () => {
@@ -169,7 +175,7 @@ function picture(thumb, result, type) {
   next();
 }
 
-function card(result, position) {
+function card(result) {
   const node = template.content.firstElementChild.cloneNode(true);
   const url = result.url;
   const type = kindOf(result);
@@ -177,53 +183,61 @@ function card(result, position) {
   const thumb = node.querySelector(".thumb");
   thumb.href = url;
   picture(thumb, result, type);
-
-  node.querySelector(".rank").textContent = String(position);
-  node.querySelector(".kind").textContent =
-    type === "playlist" && result.item_count ? `Playlist of ${result.item_count}` : (KINDS[type]?.[0] || "Link");
-  node.querySelector(".channel").textContent = isVideo(result) ? (result.channel || "YouTube") : host(url);
+  if (type === "playlist" && result.item_count) {
+    const count = document.createElement("span"); // a playlist says how many videos it holds, on the picture
+    count.className = "thumb-count";
+    count.textContent = `${result.item_count} videos`;
+    thumb.append(count);
+  } else if (type === "video" && result.duration_s) {
+    const length = document.createElement("span");
+    length.className = "thumb-count";
+    length.textContent = clock(result.duration_s);
+    thumb.append(length);
+  }
 
   const a = node.querySelector(".title a");
   a.href = url;
   a.textContent = result.title || (isVideo(result) ? (result.is_playlist ? "YouTube playlist" : "YouTube video") : host(url));
 
-  const factLine = node.querySelector(".facts");
-  for (const text of facts(result)) {
+  // One quiet line: where it's from, what it is, then the facts.
+  const meta = node.querySelector(".meta");
+  const bits = [isVideo(result) ? (result.channel || "YouTube") : host(url), KINDS[type]?.[0] || "Link"];
+  // Length sits on the picture and the comment count is in the line below, so they aren't repeated here.
+  const skip = new Set([type === "video" ? duration(result.duration_s) : null,
+    result.comment_count != null ? views(result.comment_count, "comment") : null]);
+  for (const text of facts(result)) if (!skip.has(text)) bits.push(text);
+  if (LEVELS.includes(result.level)) bits.push(result.level[0].toUpperCase() + result.level.slice(1));
+  if (result.has_captions) bits.push("Captions");
+  bits.forEach((text, i) => {
     const span = document.createElement("span");
     span.textContent = text;
-    factLine.append(span);
-  }
-  if (result.level && LEVELS.includes(result.level)) {
-    const tag = document.createElement("span");
-    tag.className = `tag level-${result.level}`;
-    tag.textContent = result.level[0].toUpperCase() + result.level.slice(1);
-    factLine.append(tag);
-  }
-  if (result.has_captions) {
-    const cc = document.createElement("span");
-    cc.className = "tag";
-    cc.textContent = "Captions";
-    cc.title = "This video has captions written by a person";
-    factLine.append(cc);
-  }
-  if (!factLine.childElementCount) factLine.remove();
+    if (i === 0) span.className = "from";
+    meta.append(span);
+  });
 
   const why = node.querySelector(".why");
-  const mark = document.createElement("mark"); // the highlighter: who vouched for it
-  mark.textContent = result.why || "";
-  why.append(mark);
-  if (!result.recommenders) why.classList.add("weak"); // nobody vouched for it: not shown as praise
+  why.querySelector("span").textContent = result.why || "";
+  if (!result.recommenders) { // nobody vouched for it: no check mark, not shown as praise
+    why.classList.add("weak");
+    why.querySelector("svg").remove();
+  }
   if (!result.why) why.remove();
 
   const warnings = node.querySelector(".warnings");
   (result.warnings || []).forEach((w) => warnings.append(said(w, "warning")));
   if (!warnings.childElementCount) warnings.remove();
-  const quotes = node.querySelector(".quotes");
-  (result.quotes || []).slice(0, 2).forEach((q) => quotes.append(said(q, "quote")));
-  if (!quotes.childElementCount) quotes.remove();
 
-  const summary = node.querySelector(".summary");
-  const bullets = summary.querySelector("ul");
+  // The best quote shows; the rest wait under Details.
+  const [best, ...rest] = result.quotes || [];
+  const quote = node.querySelector(".quote");
+  if (best) {
+    quote.querySelector("p").textContent = best.text;
+    quote.querySelector("cite").append(source(best));
+  } else quote.remove();
+
+  const body = node.querySelector(".more-body");
+  const bullets = document.createElement("ul");
+  bullets.className = "points";
   for (const point of result.summary || []) {
     const li = document.createElement("li");
     if (point.at != null && type === "video") {
@@ -237,23 +251,29 @@ function card(result, position) {
     li.append(point.text);
     bullets.append(li);
   }
-  if (!bullets.childElementCount) summary.remove();
-
-  // Everything else people said, complaints included, one click away.
-  const more = result.more_quotes || [];
-  if (more.length) {
-    const box = document.createElement("details");
-    box.className = "more";
-    const label = document.createElement("summary");
-    const against = more.filter((q) => q.tone === "against").length;
-    label.textContent = `More of what people said (${more.length}${against ? `, ${against} critical` : ""})`;
+  if (bullets.childElementCount) body.append(heading("What's in it"), bullets);
+  // Everything else people said, complaints included.
+  const others = [...rest.map((q) => ({ ...q, tone: "for" })), ...(result.more_quotes || [])];
+  if (others.length) {
+    const against = others.filter((q) => q.tone === "against").length;
     const ul = document.createElement("ul");
-    ul.className = "quotes";
-    more.forEach((q) => ul.append(said(q, q.tone === "against" ? "warning" : "quote")));
-    box.append(label, ul);
-    node.querySelector(".body").append(box);
+    ul.className = "said";
+    others.forEach((q) => ul.append(said(q, q.tone === "against" ? "warning" : "quote-item")));
+    body.append(heading(`What people said (${others.length}${against ? `, ${against} critical` : ""})`), ul);
+  }
+  const more = node.querySelector(".more");
+  if (!body.childElementCount) more.remove();
+  else {
+    const comments = others.length ? `${others.length} more comment${others.length === 1 ? "" : "s"}` : "";
+    more.querySelector("summary").textContent = bullets.childElementCount ? (comments ? `Summary and ${comments}` : "Summary") : comments;
   }
   return node;
+}
+
+function heading(text) {
+  const h = document.createElement("h3");
+  h.textContent = text;
+  return h;
 }
 
 // Grey placeholder rows while the search runs, so the page doesn't jump when results arrive.
@@ -262,7 +282,7 @@ function skeletons() {
     const li = document.createElement("li");
     li.className = "card skeleton";
     li.setAttribute("aria-hidden", "true");
-    li.innerHTML = '<span class="thumb"></span><div class="body"><span class="bar w30"></span><span class="bar w80"></span><span class="bar w60"></span></div>';
+    li.innerHTML = '<span class="thumb"></span><div class="body"><span class="bar w80"></span><span class="bar w30"></span><span class="bar w60"></span></div>';
     return li;
   });
 }
@@ -290,7 +310,7 @@ function videoFilters() {
 }
 
 function passes(result, on) {
-  if (kind && kindOf(result) !== kind) return false;
+  if (kind && tabOf(kindOf(result)) !== kind) return false;
   if (level && result.level !== level) return false;
   return !isVideo(result) || on.every((test) => test(result));
 }
@@ -298,63 +318,73 @@ function passes(result, on) {
 function render() {
   const on = videoFilters();
   const shown = current.filter((r) => passes(r, on));
-  list.replaceChildren(...shown.map((r) => card(r, current.indexOf(r) + 1)));
+  list.replaceChildren(...shown.map(card));
   clearButton.hidden = !(kind || level || on.length);
+  videoCount.hidden = !on.length;
+  videoCount.textContent = String(on.length);
   if (current.length) {
     setStatus(shown.length === current.length
-      ? `${counted(current)}${fixedNote}, best match first.`
+      ? `${counted(current)}${fixedNote}, best match first`
       : `Showing ${shown.length} of ${counted(current)}${fixedNote}.${shown.length ? "" : " Clear a filter to see more."}`);
   }
 }
 
-// A row of chips that work like radio buttons. Every option is always there, so the panel
-// looks the same for every search; options with nothing behind them are greyed out.
-function chips(bar, options, selected, pick) {
-  bar.replaceChildren();
-  for (const [value, label, count] of options) {
-    const chip = document.createElement("button");
-    chip.type = "button";
-    chip.className = "chip";
-    chip.setAttribute("aria-pressed", String(value === selected));
-    chip.disabled = value !== "" && count === 0;
+// The type tabs. All five are always there, so the bar looks the same for every search;
+// a type with no results is greyed out instead of disappearing.
+function showTabs(results) {
+  kindBar.replaceChildren();
+  const count = (k) => results.filter((r) => tabOf(kindOf(r)) === k).length;
+  for (const [value, label] of [["", "All"], ...TABS]) {
+    const n = value ? count(value) : results.length;
+    const tab = document.createElement("button");
+    tab.type = "button";
+    tab.className = "tab";
+    tab.setAttribute("aria-pressed", String(value === kind));
+    tab.disabled = value !== "" && n === 0;
     const name = document.createElement("span");
     name.textContent = label;
-    const n = document.createElement("span");
-    n.className = "count";
-    n.textContent = String(count);
-    chip.append(name, n);
-    chip.addEventListener("click", () => {
-      bar.querySelectorAll(".chip").forEach((c) => c.setAttribute("aria-pressed", String(c === chip)));
-      pick(value);
+    const num = document.createElement("span");
+    num.className = "count";
+    num.textContent = String(n);
+    tab.append(name, num);
+    tab.addEventListener("click", () => {
+      kindBar.querySelectorAll(".tab").forEach((t) => t.setAttribute("aria-pressed", String(t === tab)));
+      kind = value;
       render();
     });
-    bar.append(chip);
+    kindBar.append(tab);
   }
 }
 
 function showFilters(results) {
   panel.hidden = !results.length;
-  if (!results.length) return;
-  const byKind = (k) => results.filter((r) => kindOf(r) === k).length;
-  chips(kindBar, [["", "All", results.length], ...Object.keys(KINDS).map((k) => [k, KINDS[k][1], byKind(k)])], kind,
-    (value) => { kind = value; });
+  if (!results.length) { levelNote.hidden = true; return; }
+  showTabs(results);
   const byLevel = (l) => results.filter((r) => r.level === l).length;
-  chips(levelBar, [["", "Any", results.length], ...LEVELS.map((l) => [l, l[0].toUpperCase() + l.slice(1), byLevel(l)])], level,
-    (value) => { level = value; });
+  for (const option of levelPick.options) {
+    if (!option.value) continue;
+    const n = byLevel(option.value);
+    option.textContent = `${option.value[0].toUpperCase()}${option.value.slice(1)} (${n})`;
+    option.disabled = n === 0 && option.value !== level;
+  }
+  levelPick.value = level;
   levelNote.hidden = LEVELS.some((l) => byLevel(l) > 0);
   const videos = results.some(isVideo);
-  videoBox.disabled = !videos;
+  videoBox.querySelector("fieldset").disabled = !videos;
   videoBox.classList.toggle("off", !videos);
 }
 
 videoBox.addEventListener("change", render);
+levelPick.addEventListener("change", () => { level = levelPick.value; render(); });
+// Clicking anywhere else closes the video options.
+document.addEventListener("click", (event) => { if (!videoBox.contains(event.target)) videoBox.open = false; });
+document.addEventListener("keydown", (event) => { if (event.key === "Escape" && videoBox.open) { videoBox.open = false; videoBox.querySelector("summary").focus(); } });
 clearButton.addEventListener("click", () => {
   kind = "";
   level = "";
   videoBox.querySelectorAll("input").forEach((box) => { box.checked = false; });
   showFilters(current);
   render();
-  input.focus();
 });
 
 // Each line of an NDJSON answer as an object, as soon as it arrives.
