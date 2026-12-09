@@ -1,10 +1,15 @@
 import asyncio
 import math
+import time
+
+import pytest
 
 import httpx
 
 from app import comment_model
-from app.comment_model import EXAMPLES, classify
+pytest.importorskip("numpy")  # installed with the model (requirements-ml.txt)
+
+from app.comment_model import EXAMPLES, classify, classify_until
 from app.comments import viewer_mentions
 
 FOR = ("worked", "helped", "understand", "great", "perfect", "clearly", "taught", "passed", "success", "able",
@@ -30,10 +35,24 @@ class FakeModel:
         return out
 
 
-def test_close_to_a_group_gets_its_vote_and_chat_never_counts():
+def test_only_it_worked_counts_complaints_stay_with_the_word_rules():
     votes = classify(["my starter is bubbling after day five, nailed it", "the bread came out flat and wrong",
                       "hello from brazil, nice kitchen"], FakeModel())
-    assert votes == ["for", "against", "none"]
+    assert votes == ["for", "none", "none"]
+
+
+def test_questions_and_requests_are_chat():
+    votes = classify(["it worked great but why did mine crack?", "how do I understand step two",
+                      "please make one about pies, this helped"], FakeModel())
+    assert votes == ["none", "none", "none"]
+
+
+def test_time_limit_keeps_what_was_judged_and_says_unfinished():
+    texts = ["this helped, nailed it"] * 600
+    votes, finished = classify_until(texts, FakeModel(), deadline=time.monotonic() - 1)
+    assert not finished and votes == ["none"] * 600
+    votes, finished = classify_until(texts, FakeModel(), deadline=time.monotonic() + 60)
+    assert finished and votes == ["for"] * 600
 
 
 def test_no_model_means_no_votes():
@@ -75,13 +94,13 @@ def test_reads_several_pages_and_replies_and_the_model_judges_what_rules_leave()
     assert seen == [("snippet,replies", None), ("snippet,replies", "p2")]
     assert read == {"aaaaaaaaaaa": 4}  # 3 comments and 1 reply
     by_author = {m.author: m.vote for m in mentions}
-    assert by_author == {"a": "for", "ar0": "for", "b": "against"}  # the reply and "came out flat" by the model
+    assert by_author == {"a": "for", "ar0": "for", "b": "against"}  # the reply by the model, "came out flat" by the word rules
 
 
 def test_examples_are_encoded_once_per_model(monkeypatch):
     model = FakeModel()
     FakeModel.calls = 0
-    monkeypatch.setattr(comment_model._Examples, "vectors", None)
+    monkeypatch.setattr(comment_model._Examples, "matrix", None)
     classify(["it helped"], model)
     classify(["it helped"], model)
-    assert FakeModel.calls == 3  # examples once, then each batch
+    assert FakeModel.calls == 3  # examples once, then each call

@@ -24,6 +24,7 @@ import asyncio
 import hashlib
 import logging
 import re
+import time
 from datetime import UTC, datetime
 
 import httpx
@@ -42,7 +43,9 @@ SITE = "YouTube comments"
 COMMENTS_PER_VIDEO = 100  # the most one call returns; 30 cost the same 1 quota unit
 DEEP_VIDEOS = 8  # the best matches get more pages...
 DEEP_PAGES = 5  # ...up to 500 comments plus replies (1 quota unit per page, each cached a week)
-MODEL_PER_VIDEO = 600  # comments per video the local model judges
+MODEL_PER_VIDEO = 300  # comments per video the local model judges...
+MODEL_TOTAL = 2000  # ...and per search (about 1.5 s on a laptop CPU), best matches first
+MODEL_BUDGET_S = 2.5  # the model stops here; what it judged by then still counts
 MODEL_MAX_WORDS = 120  # longer comments are stories; the rules quote them when they say it worked
 MODEL_SOURCE = "youtube_comment_votes"
 MIN_WORDS = 4  # "nice", "first!" and "love it" say nothing about whether it worked
@@ -248,34 +251,53 @@ async def viewer_mentions(
     return mentions
 
 
+class _Unfinished(Exception):
+    """The model ran out of time: use these votes, but don't save them."""
+
+    def __init__(self, votes: dict) -> None:
+        super().__init__("comment model ran out of time")
+        self.votes = votes
+
+
 async def _model_votes(session: Session | None, pages: dict[str, list[dict]], embedder) -> dict[str, dict[str, str]]:
-    """video -> comment id -> vote, for comments the word rules leave undecided. Saved, so each comment is judged once."""
+    """video -> comment id -> 'for', for comments the word rules leave undecided.
+
+    All videos go through the model in one batch (MODEL_PER_VIDEO each, MODEL_TOTAL in all, in
+    ranking order) with a MODEL_BUDGET_S time limit. A finished answer is saved, so a repeat
+    search doesn't run the model again; an unfinished one is used once and not saved.
+    """
     if embedder is None:
         return {}
-    todo: dict[str, list[tuple[str, str]]] = {}
+    found: list[tuple[str, str, str]] = []  # (video, comment id, text)
     for video_id, items in pages.items():
-        undecided = [(cid, text) for cid, snippet in comments_of(items)
+        undecided = [(video_id, cid, text) for cid, snippet in comments_of(items)
                      if MIN_WORDS <= len((text := _clean(snippet)).split()) <= MODEL_MAX_WORDS
                      and viewer_vote(text) == "none"]
-        todo[video_id] = undecided[:MODEL_PER_VIDEO]
+        found.extend(undecided[:MODEL_PER_VIDEO])
+    found = found[:MODEL_TOTAL]
+    if not found:
+        return {}
+    key = {"comments": hashlib.sha1("|".join(f"{v}/{c}" for v, c, _ in found).encode()).hexdigest(),
+           "model": comment_model.MODEL_VERSION}
 
-    async def judge(video_id: str) -> dict[str, str]:
-        found = todo[video_id]
-        key = {"video": video_id, "comments": hashlib.sha1("|".join(c for c, _ in found).encode()).hexdigest(),
-               "model": comment_model.MODEL_VERSION}
+    async def run() -> dict:
+        deadline = time.monotonic() + MODEL_BUDGET_S
+        votes, finished = await asyncio.to_thread(comment_model.classify_until, [t for *_, t in found],
+                                                  embedder, deadline)
+        out: dict[str, dict[str, str]] = {}
+        for (video_id, cid, _), vote in zip(found, votes):
+            if vote != "none":
+                out.setdefault(video_id, {})[cid] = vote
+        if not finished:
+            raise _Unfinished(out)
+        return {"votes": out}
 
-        async def run() -> dict:
-            votes = await asyncio.to_thread(comment_model.classify, [t for _, t in found], embedder)
-            return {"votes": {cid: v for (cid, _), v in zip(found, votes) if v != "none"}}
-
+    try:
         data = await (cached_fetch(session, MODEL_SOURCE, key, run, ttl_seconds=CACHE_TTL_S) if session else run())
         return data["votes"]
-
-    out: dict[str, dict[str, str]] = {}
-    for video_id in todo:  # one at a time: the model is one CPU-bound object
-        if todo[video_id]:
-            try:
-                out[video_id] = await judge(video_id)
-            except Exception as error:  # noqa: BLE001 - the word rules still count
-                log.warning("comment model skipped %s: %r", video_id, error)
-    return out
+    except _Unfinished as partial:
+        log.info("comment model: time limit reached, %d videos judged in part", len(partial.votes))
+        return partial.votes
+    except Exception as error:  # noqa: BLE001 - the word rules still count
+        log.warning("comment model skipped: %r", error)
+        return {}
