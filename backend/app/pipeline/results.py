@@ -121,6 +121,9 @@ def _card(row: SearchResult, video: Video | None) -> dict:
     published = _aware(video.published_at) if video else None
     start = f"?t={row.jump_to_s}" if row.jump_to_s and kind_of(row.video_id) == "video" else ""  # youtu.be/ID?t=90
     url = resource_url(row.video_id) if is_resource_id(row.video_id) else watch_url(row.video_id) + start
+    level = (video.level if video else None) or "unclear"
+    # A level an earlier search found stays on the video (see the save below); it was stated there.
+    level_basis = (row.details or {}).get("level_basis") or ("stated" if level != "unclear" else None)
     return {
         "rank": row.rank,
         "video_id": row.video_id,
@@ -138,7 +141,7 @@ def _card(row: SearchResult, video: Video | None) -> dict:
         "published_at": published.isoformat() if published else None,
         "has_captions": video.has_captions if video else None,
         "summary": (video.summary or []) if video else [],
-        "level": (video.level if video else None) or "unclear",
+        "level": level,
         "score": row.score,
         "relevance": row.relevance,
         "trust": row.trust,
@@ -148,7 +151,7 @@ def _card(row: SearchResult, video: Video | None) -> dict:
         "quotes": row.quotes,
         "warnings": row.warnings,
         "jump_to_s": row.jump_to_s,
-        "level_basis": (row.details or {}).get("level_basis"),  # "stated" (title, description, people) or "guessed"
+        "level_basis": level_basis,  # "stated" (title, description, people) or "guessed"
         "viewers": (row.details or {}).get("viewers"),  # {"for", "against", "read"}: the comment sample behind "why"
         "more_quotes": (row.details or {}).get("more_quotes", []),  # each with "tone": for / against
     }
@@ -300,7 +303,7 @@ async def find_videos(
 
     session.execute(delete(SearchResult).where(SearchResult.search_id == search.id))
     for position, r in enumerate(ranked, start=1):
-        if videos[r.video_id].level is None or r.level != "unclear":
+        if (r.details or {}).get("level_basis") == "stated":  # a model guess isn't saved as the video's level
             videos[r.video_id].level = r.level
         session.add(SearchResult(
             search_id=search.id, video_id=r.video_id, rank=position, score=r.score, relevance=r.relevance,
