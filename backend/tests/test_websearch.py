@@ -394,3 +394,35 @@ def test_page_owner_travels_with_its_mentions(monkeypatch):
 def test_how_to_questions_ask_for_resources_to_learn_the_skill():
     assert query_variants("how to draw a horse", Topic("art"))[1] == "best resources to learn to draw a horse books courses videos"
     assert query_variants("learn python", Topic("python"))[1] == "best resources to learn python books courses videos"
+
+
+def test_raw_pages_social_pages_and_result_pages_that_are_courses(monkeypatch):
+    response = {"results": [
+        # too slow to download (500 here), but Tavily sent its text: its links are still read
+        {"url": "https://broken.example.com/best-bread-books", "title": "Best bread books", "content": "Our picks.",
+         "raw_content": "1. [Tartine Bread](https://www.amazon.com/Tartine-Bread/dp/0811870413) by Chad Robertson"},
+        # social pages are never downloaded and their raw text isn't read
+        {"url": "https://www.facebook.com/groups/bread/posts/1", "title": "Bread group", "content": "",
+         "raw_content": "[x](https://www.amazon.com/dp/B000000001)"},
+        # the result is itself a course page: a candidate, not a recommendation
+        {"url": "https://www.udemy.com/course/sourdough-masterclass/", "title": "Sourdough Masterclass", "content": ""},
+    ]}
+    seen = []
+
+    def handler(request):
+        seen.append(str(request.url))
+        if request.url.host == "api.tavily.com":
+            assert json.loads(request.content)["include_raw_content"] == "markdown"
+            return httpx.Response(200, json=response)
+        return httpx.Response(500)
+
+    async def go():
+        async with httpx.AsyncClient(transport=httpx.MockTransport(handler)) as client:
+            return await WebSearchSource(client, TAVILY).search("sourdough bread", TOPIC)
+
+    mentions = asyncio.run(go())
+    got = {(m.video_id, m.tier) for m in mentions}
+    assert ("book:amazon.com/dp/0811870413", Tier.ARTICLE) in got
+    assert ("course:udemy.com/course/sourdough-masterclass", Tier.SEARCH) in got
+    assert not any("B000000001" in m.video_id for m in mentions)
+    assert not any("facebook.com" in url for url in seen)
