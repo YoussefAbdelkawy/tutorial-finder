@@ -433,3 +433,10 @@ def test_a_result_titled_with_its_own_address_takes_the_title_from_the_link():
     assert _page_title("https://www.udemy.com/course/complete-python-bootcamp/") is None
     assert _page_title("udemy.com/course/complete-python-bootcamp") is None
     assert _page_title("2024 Complete Python Bootcamp: From Zero to Hero") == "2024 Complete Python Bootcamp: From Zero to Hero"
+
+
+def test_course_titles_lose_page_clutter():
+    from app.sources.websearch import _page_title
+    assert _page_title("Online Course: Python 3 Decorators from Pluralsight | Class Central") == \
+        "Python 3 Decorators from Pluralsight"
+    assert _page_title('"Chord Chemistry"') == "Chord Chemistry"
