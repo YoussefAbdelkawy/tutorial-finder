@@ -117,3 +117,42 @@ async def look_up(session: Session | None, client: httpx.AsyncClient, books: lis
             out[book] = (f"book:openlibrary.org{doc['key']}", doc.get("title") or book.title)
     log.info("named books: %d of %d found in Open Library", len(out), len(books))
     return out
+
+
+ISBN_URL = "https://openlibrary.org/isbn/{isbn}.json"
+_ISBN_ASIN = re.compile(r"^book:amazon\.[a-z.]+/dp/(\d{9}[\dX])$")
+
+
+async def isbn_titles(session: Session | None, client: httpx.AsyncClient, item_ids: list[str]) -> dict[str, str]:
+    """Titles for Amazon book links that came with no words (a cover picture as the link).
+
+    A paper book's Amazon number (ASIN) is its ISBN-10, which Open Library knows. Never raises.
+    """
+    wanted = {i: m.group(1) for i in dict.fromkeys(item_ids) if (m := _ISBN_ASIN.match(i))}
+    wanted = dict(list(wanted.items())[:MAX_LOOKUPS])
+    if not wanted:
+        return {}
+
+    async def one(isbn: str) -> dict:
+        params = {"isbn": isbn}
+
+        async def call() -> dict:
+            response = await client.get(ISBN_URL.format(isbn=isbn), timeout=TOTAL_TIMEOUT_S, follow_redirects=True)
+            if response.status_code == 404:
+                return {"title": None}  # remembered: Open Library doesn't know it
+            response.raise_for_status()
+            return {"title": response.json().get("title")}
+
+        return await (cached_fetch(session, "openlibrary_isbn", params, call, ttl_seconds=CACHE_TTL_S)
+                      if session else call())
+
+    tasks = {asyncio.ensure_future(one(isbn)): item_id for item_id, isbn in wanted.items()}
+    done, pending = await asyncio.wait(tasks, timeout=TOTAL_TIMEOUT_S)
+    for task in pending:
+        task.cancel()
+    await asyncio.gather(*pending, return_exceptions=True)
+    out = {}
+    for task in done:
+        if task.exception() is None and (title := task.result().get("title")):
+            out[tasks[task]] = html.unescape(str(title)).strip()
+    return out
