@@ -6,10 +6,13 @@ who already watched each video are a signal for every topic: "made these
 twice, came out perfect" or "finally understood recursion" says the video did
 its job, and "didn't work for me" or "outdated" says it didn't.
 
-For the best candidates we read the top 100 comments (YouTube's own "top" order,
-commentThreads.list, 1 quota unit per video, cached a week) and keep the ones
-where the viewer says it worked for them ("worked for me", "came out great",
-"finally understood", "got the job") or warns ("didn't work", "too fast").
+For the best candidates we read the top comments in YouTube's own "top" order
+(commentThreads.list with replies, 100 per page, 1 quota unit per page, cached a
+week): up to 500 for the 8 best matches, 100 for the rest. A comment counts when
+the viewer says it worked for them ("worked for me", "came out great", "finally
+understood", "got the job") or warns ("didn't work", "too fast"): first by word
+rules, then, for what the rules leave undecided, by the free local model
+(app/comment_model.py).
 Enthusiasm alone ("fantastic sharing"), requests ("please make a pumpkin one")
 and people describing their own plans don't count.
 Each viewer counts once, with a small weight (Tier.VIEWER): many viewers saying
@@ -18,13 +21,16 @@ creator's own replies and very short comments ("first!", "nice") are ignored.
 """
 
 import asyncio
+import hashlib
 import logging
 import re
+import time
 from datetime import UTC, datetime
 
 import httpx
 from sqlalchemy.orm import Session
 
+from app import comment_model
 from app.cache import cached_fetch
 from app.ranker import MentionIn
 from app.sources.base import Tier
@@ -35,8 +41,15 @@ log = logging.getLogger(__name__)
 SOURCE = "youtube_comments"
 SITE = "YouTube comments"
 COMMENTS_PER_VIDEO = 100  # the most one call returns; 30 cost the same 1 quota unit
+DEEP_VIDEOS = 8  # the best matches get more pages...
+DEEP_PAGES = 5  # ...up to 500 comments plus replies (1 quota unit per page, each cached a week)
+MODEL_PER_VIDEO = 300  # comments per video the local model judges...
+MODEL_TOTAL = 2000  # ...and per search (about 1.5 s on a laptop CPU), best matches first
+MODEL_BUDGET_S = 2.5  # the model stops here; what it judged by then still counts
+MODEL_MAX_WORDS = 120  # longer comments are stories; the rules quote them when they say it worked
+MODEL_SOURCE = "youtube_comment_votes"
 MIN_WORDS = 4  # "nice", "first!" and "love it" say nothing about whether it worked
-TOTAL_TIMEOUT_S = 3.0
+TOTAL_TIMEOUT_S = 3.5
 CACHE_TTL_S = 7 * 24 * 3600
 QUOTA_ERRORS = ("quotaExceeded", "dailyLimitExceeded", "rateLimitExceeded")
 
@@ -110,25 +123,45 @@ def _around_outcome(text: str, vote: str) -> str:
     return "…" + text[start:]
 
 
-def to_mentions(video_id: str, items: list[dict], channel_id: str | None = None) -> list[MentionIn]:
-    """Comments that clearly praise or warn, as mentions from viewers."""
-    mentions = []
+def comments_of(items: list[dict]) -> list[tuple[str, dict]]:
+    """(comment id, snippet) for every top-level comment and the replies YouTube sends with it."""
+    out = []
     for item in items:
         top = ((item.get("snippet") or {}).get("topLevelComment") or {})
-        snippet = top.get("snippet") or {}
+        out.append((top.get("id") or item.get("id") or "", top.get("snippet") or {}))
+        for reply in ((item.get("replies") or {}).get("comments") or []):
+            out.append((reply.get("id") or "", reply.get("snippet") or {}))
+    return out
+
+
+def _clean(snippet: dict) -> str:
+    text = decode_text(snippet.get("textDisplay") or snippet.get("textOriginal") or "") or ""
+    return re.sub(r"\s+", " ", text).strip()
+
+
+def to_mentions(video_id: str, items: list[dict], channel_id: str | None = None,
+                model_votes: dict[str, str] | None = None) -> list[MentionIn]:
+    """Comments that clearly praise or warn, as mentions from viewers.
+
+    The word rules decide first; model_votes (comment id -> vote, app/comment_model.py) decides
+    the comments the rules left undecided.
+    """
+    mentions = []
+    for comment_id, snippet in comments_of(items):
         author_channel = (snippet.get("authorChannelId") or {}).get("value")
         if channel_id and author_channel == channel_id:
             continue  # the creator praising their own video
-        text = decode_text(snippet.get("textDisplay") or snippet.get("textOriginal") or "") or ""
-        text = re.sub(r"\s+", " ", text).strip()
+        text = _clean(snippet)
         vote = viewer_vote(text)
+        if vote == "none" and model_votes:
+            vote = model_votes.get(comment_id, "none")
         if vote == "none":
             continue
         text = _around_outcome(text, vote)
         mentions.append(MentionIn(
             video_id=video_id, source=SOURCE, site=SITE, tier=Tier.VIEWER,
-            url=f"https://www.youtube.com/watch?v={video_id}&lc={top.get('id', '')}",
-            text=text, vote=vote, author=snippet.get("authorDisplayName") or author_channel or top.get("id"),
+            url=f"https://www.youtube.com/watch?v={video_id}&lc={comment_id}",
+            text=text, vote=vote, author=snippet.get("authorDisplayName") or author_channel or comment_id,
             upvotes=snippet.get("likeCount"), posted_at=_time(snippet.get("publishedAt")),
         ))
     return mentions
@@ -150,19 +183,26 @@ async def viewer_mentions(
     video_ids: list[str],
     channel_ids: dict[str, str | None] | None = None,
     read_counts: dict[str, int] | None = None,
+    embedder=None,
 ) -> list[MentionIn]:
     """Praise and warnings from the top comments of each video. Never raises: no comments, no mentions.
 
-    read_counts, when given, is filled with how many comments were read per video, so a card can say
-    "8 of 100 comments" instead of hiding how small the sample was.
+    The first DEEP_VIDEOS videos (the best matches) get up to DEEP_PAGES pages of 100 comments, the
+    rest one page; each page also brings a few replies. Pages are fetched until TOTAL_TIMEOUT_S, and
+    whatever arrived by then is used. read_counts, when given, is filled with how many comments were
+    read per video, so a card can say "40 of the top 500 comments" instead of hiding the sample size.
+    embedder, when given, sorts the comments the word rules leave undecided (app/comment_model.py).
     """
     if not api_key or not video_ids:
         return []
     channel_ids = channel_ids or {}
+    pages: dict[str, list[dict]] = {v: [] for v in video_ids}
 
-    async def one(video_id: str) -> list[dict]:
-        params = {"part": "snippet", "videoId": video_id, "order": "relevance",
+    async def page(video_id: str, token: str | None) -> dict:
+        params = {"part": "snippet,replies", "videoId": video_id, "order": "relevance",
                   "maxResults": COMMENTS_PER_VIDEO, "textFormat": "plainText"}
+        if token:
+            params["pageToken"] = token
 
         async def call() -> dict:
             response = await client.get(f"{API}/commentThreads", params=params, timeout=TOTAL_TIMEOUT_S,
@@ -172,25 +212,92 @@ async def viewer_mentions(
             response.raise_for_status()
             return response.json()
 
-        data = await (cached_fetch(session, SOURCE, params, call, ttl_seconds=CACHE_TTL_S) if session else call())
-        return data.get("items", [])
+        return await (cached_fetch(session, SOURCE, params, call, ttl_seconds=CACHE_TTL_S) if session else call())
 
-    tasks = {asyncio.ensure_future(one(v)): v for v in video_ids}
+    async def one(video_id: str, max_pages: int) -> None:
+        token = None
+        for _ in range(max_pages):
+            data = await page(video_id, token)
+            pages[video_id].extend(data.get("items", []))
+            token = data.get("nextPageToken")
+            if not token:
+                break
+
+    tasks = {asyncio.ensure_future(one(v, DEEP_PAGES if i < DEEP_VIDEOS else 1)): v
+             for i, v in enumerate(video_ids)}
     done, pending = await asyncio.wait(tasks, timeout=TOTAL_TIMEOUT_S)
     for task in pending:
-        task.cancel()
+        task.cancel()  # a deep video still reading: keep the pages it already has
     await asyncio.gather(*pending, return_exceptions=True)
-    mentions: list[MentionIn] = []
-    for task in done:
-        video_id = tasks[task]
-        error = task.exception()
-        if error is not None:
+    usable = []
+    for task, video_id in tasks.items():
+        error = None if task.cancelled() or task in pending else task.exception()
+        if error is not None and not pages[video_id]:
             quota = isinstance(error, httpx.HTTPStatusError) and any(q in error.response.text for q in QUOTA_ERRORS)
             log.warning("comments %s skipped: %s", video_id, "YouTube quota used up" if quota else type(error).__name__)
             continue
-        items = task.result()
+        if task in pending and not pages[video_id]:
+            continue
+        usable.append(video_id)
+
+    model_votes = await _model_votes(session, {v: pages[v] for v in usable}, embedder)
+    mentions: list[MentionIn] = []
+    for video_id in usable:
+        items = pages[video_id]
         if read_counts is not None:
-            read_counts[video_id] = len(items)
-        mentions.extend(to_mentions(video_id, items, channel_ids.get(video_id)))
-    log.info("comments: %d praise/warnings from %d of %d videos", len(mentions), len(done), len(video_ids))
+            read_counts[video_id] = len(comments_of(items))
+        mentions.extend(to_mentions(video_id, items, channel_ids.get(video_id), model_votes.get(video_id)))
+    log.info("comments: %d praise/warnings from %d of %d videos", len(mentions), len(usable), len(video_ids))
     return mentions
+
+
+class _Unfinished(Exception):
+    """The model ran out of time: use these votes, but don't save them."""
+
+    def __init__(self, votes: dict) -> None:
+        super().__init__("comment model ran out of time")
+        self.votes = votes
+
+
+async def _model_votes(session: Session | None, pages: dict[str, list[dict]], embedder) -> dict[str, dict[str, str]]:
+    """video -> comment id -> 'for', for comments the word rules leave undecided.
+
+    All videos go through the model in one batch (MODEL_PER_VIDEO each, MODEL_TOTAL in all, in
+    ranking order) with a MODEL_BUDGET_S time limit. A finished answer is saved, so a repeat
+    search doesn't run the model again; an unfinished one is used once and not saved.
+    """
+    if embedder is None:
+        return {}
+    found: list[tuple[str, str, str]] = []  # (video, comment id, text)
+    for video_id, items in pages.items():
+        undecided = [(video_id, cid, text) for cid, snippet in comments_of(items)
+                     if MIN_WORDS <= len((text := _clean(snippet)).split()) <= MODEL_MAX_WORDS
+                     and viewer_vote(text) == "none"]
+        found.extend(undecided[:MODEL_PER_VIDEO])
+    found = found[:MODEL_TOTAL]
+    if not found:
+        return {}
+    key = {"comments": hashlib.sha1("|".join(f"{v}/{c}" for v, c, _ in found).encode()).hexdigest(),
+           "model": comment_model.MODEL_VERSION}
+
+    async def run() -> dict:
+        deadline = time.monotonic() + MODEL_BUDGET_S
+        votes, finished = await asyncio.to_thread(comment_model.classify_until, [t for *_, t in found],
+                                                  embedder, deadline)
+        out: dict[str, dict[str, str]] = {}
+        for (video_id, cid, _), vote in zip(found, votes):
+            if vote != "none":
+                out.setdefault(video_id, {})[cid] = vote
+        if not finished:
+            raise _Unfinished(out)
+        return {"votes": out}
+
+    try:
+        data = await (cached_fetch(session, MODEL_SOURCE, key, run, ttl_seconds=CACHE_TTL_S) if session else run())
+        return data["votes"]
+    except _Unfinished as partial:
+        log.info("comment model: time limit reached, %d videos judged in part", len(partial.votes))
+        return partial.votes
+    except Exception as error:  # noqa: BLE001 - the word rules still count
+        log.warning("comment model skipped: %r", error)
+        return {}

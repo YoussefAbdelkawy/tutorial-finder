@@ -35,7 +35,7 @@ from app.channel_about import channel_about
 from app.comments import viewer_mentions
 from app.quality import apply_quality, from_lecture_list
 from app.ranker import MentionIn, VideoIn, rank
-from app.relevance import Embedder, keyword_relevance, score_videos, video_text
+from app.relevance import Embedder, get_embedder, keyword_relevance, score_videos, video_text
 from app.sources.base import RawMention, Source
 from app.transcripts import find_moments
 from app.votes import classify_vote
@@ -258,7 +258,8 @@ async def find_videos(
     best = sorted((i for i in ids if kind_of(i) == "video" and videos[i].status == "ok"), key=lambda i: -relevance.get(i, 0))
     comments_read: dict[str, int] = {}
     comments_task = viewer_mentions(session, client, settings.youtube_api_key, best[:COMMENT_CANDIDATES],
-                                    {i: videos[i].channel_id for i in best[:COMMENT_CANDIDATES]}, comments_read)
+                                    {i: videos[i].channel_id for i in best[:COMMENT_CANDIDATES]}, comments_read,
+                                    embedder=get_embedder() if embedder is True else embedder)
     linked = {m.video_id for m in mentions if m.start_s}
     need = [i for i in best if i not in linked][:TRANSCRIPT_CANDIDATES] if settings.transcript_jumps else []
     captions_task = find_moments(session, query_fixed, need, transcript_fetcher) if need else _no_moments()
