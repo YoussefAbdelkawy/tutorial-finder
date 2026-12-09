@@ -15,6 +15,7 @@ Steps:
 import asyncio
 import re
 import logging
+from dataclasses import replace
 from urllib.parse import urlsplit
 
 import httpx
@@ -27,6 +28,7 @@ from app.sources.text import html_to_text, strip_scripts, trim_partial_tags
 from app.topics import Topic
 from app.ownership import page_owners
 from app import shortlinks
+from app.named_books import isbn_titles, look_up, named_books
 from app.resources import classify, context_around, find_links
 from app.youtube_links import watch_url
 
@@ -180,6 +182,11 @@ class WebSearchSource(Source):
             r["raw"], r["snippet"] = shortlinks.replace(r.get("raw"), full), shortlinks.replace(r["snippet"], full)
         owners = {url: page_owners(p) for url, p in pages.items()}  # before scripts go: JSON-LD names the owner
 
+        # Books named without a link ("Tartine Bread, by Chad Robertson"), looked up in Open Library.
+        named = {r["url"]: named_books(page_html.get(r["url"]) or r.get("raw")) + named_books(r["snippet"])
+                 for r in results}
+        known = await look_up(self.cache, self.client, [b for books in named.values() for b in books])
+
         mentions: list[RawMention] = []
         for r in results:
             seen: set[str] = set()
@@ -197,6 +204,18 @@ class WebSearchSource(Source):
             # service sent with the result (Tavily's raw_content, Markdown), then the snippet.
             raw = None if _matches(host, NO_DOWNLOAD_HOSTS + SOCIAL_HOSTS) else r.get("raw")
             page = page_html.get(r["url"]) or raw
+            for book in named[r["url"]]:
+                if book not in known or known[book][0] in seen:
+                    continue
+                book_id, book_title = known[book]
+                seen.add(book_id)
+                text = html_to_text(page or r["snippet"])
+                at = max(text.find(book.title), 0)
+                mentions.append(RawMention(
+                    video_id=book_id, source=self.name, site=_host(r["url"]), tier=tier_for(r["url"]), url=r["url"],
+                    text_snippet=f"[{r['title']}] {text[max(0, at - 150):at + 250]}"[:SNIPPET_CHARS],
+                    title=book_title, owners=owners.get(r["url"], []),
+                ))
             for text, is_html in ((page, True), (r["snippet"], False)):
                 for link in find_links(text, skip_host=r["url"]):
                     if link.item_id in seen:
@@ -216,6 +235,12 @@ class WebSearchSource(Source):
                             owners=owners.get(r["url"], []),
                         )
                     )
+        # A book linked by its cover picture has no words: its ISBN names it.
+        titled = {m.video_id for m in mentions if m.title}
+        nameless = [m.video_id for m in mentions if not m.title and m.video_id not in titled]
+        found = await isbn_titles(self.cache, self.client, nameless) if nameless else {}
+        mentions = [replace(m, title=found[m.video_id]) if not m.title and m.video_id in found else m
+                    for m in mentions]
         log.info("websearch (%s): %d mentions from %d results", self.provider, len(mentions), len(results))
         return mentions
 
