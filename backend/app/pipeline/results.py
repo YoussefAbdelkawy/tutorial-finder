@@ -29,7 +29,7 @@ from sqlalchemy.orm import Session
 from app import claude_mode
 from app.config import Settings
 from app.intent import apply_build_intent
-from app.levels import asked_level, guess_levels
+from app.levels import asked_level, guess_levels, mixed_title
 from app.models import Mention, MentionScore, Search, SearchMention, SearchResult, Video
 from app.pipeline.search import normalise, run_search
 from app.channel_about import channel_about
@@ -275,7 +275,7 @@ async def find_videos(
     # Where nothing states a level, the model's guess from the title and summary (levels.py rule 2).
     model = get_embedder() if embedder is True else embedder
     level_texts = {i: ". ".join([videos[i].title or ""] + [b.get("text", "") for b in (videos[i].summary or [])])
-                   for i in ids if videos[i].title and relevance.get(i, 0) > 0}
+                   for i in ids if videos[i].title and relevance.get(i, 0) > 0 and not mixed_title(videos[i].title)}
     guessed = await asyncio.to_thread(guess_levels, level_texts, model) if model is not None else {}
 
     ranked = rank(

@@ -94,7 +94,16 @@ class WordModel:
 
 
 def test_model_guesses_only_when_one_level_is_clearly_closer():
+    import pytest
+    pytest.importorskip("numpy")  # installed with the model (requirements-ml.txt)
     guesses = guess_levels({"a": "Your first easy sketch", "b": "Expert internals of the GIL", "c": "Cat video",
                             "d": "Easy tips from an expert"}, WordModel())
     assert guesses == {"a": "beginner", "b": "advanced"}  # "c" says nothing, "d" is torn
     assert guess_levels({"a": "x"}, None) == {}
+
+
+def test_a_title_naming_two_levels_gets_no_guess():
+    from app.levels import mixed_title
+    assert mixed_title("SQL Advanced Topics For Beginners")
+    assert not mixed_title("Python for Beginners - Full Course")
+    assert not mixed_title(None)
