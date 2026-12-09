@@ -26,6 +26,7 @@ from app.sources.base import RawMention, Source, Tier
 from app.sources.text import html_to_text, strip_scripts, trim_partial_tags
 from app.topics import Topic
 from app.ownership import page_owners
+from app import shortlinks
 from app.resources import context_around, find_links
 from app.youtube_links import watch_url
 
@@ -158,6 +159,12 @@ class WebSearchSource(Source):
         wait = max(first_answer + PAGES_TOTAL_S - loop.time(), LAST_PAGES_S) if downloads else 0
         pages = await self._collect(downloads, wait)
         page_html = {url: strip_scripts(p) for url, p in pages.items()}
+        # Book lists link Amazon through short links (amzn.to, a.co): find out which book each one is.
+        texts = list(page_html.values()) + [r.get("raw") or "" for r in results] + [r["snippet"] for r in results]
+        full = await shortlinks.expand(self.cache, self.client, [u for t in texts for u in shortlinks.short_links(t)])
+        page_html = {url: shortlinks.replace(p, full) for url, p in page_html.items()}
+        for r in results:
+            r["raw"], r["snippet"] = shortlinks.replace(r.get("raw"), full), shortlinks.replace(r["snippet"], full)
         owners = {url: page_owners(p) for url, p in pages.items()}  # before scripts go: JSON-LD names the owner
 
         mentions: list[RawMention] = []

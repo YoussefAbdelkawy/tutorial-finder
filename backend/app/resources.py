@@ -146,6 +146,8 @@ def _book(host: str, segs: list[str], parts):
         return "book", f"bookshop.org/p/books/{segs[2]}".lower(), _slug_title(segs[2])
     if host == "barnesandnoble.com" and len(segs) >= 3 and segs[0] == "w":
         return "book", f"barnesandnoble.com/w/{segs[1]}/{segs[2]}".lower(), _slug_title(segs[1])
+    if host == "halleonard.com" and len(segs) >= 3 and segs[0] == "product" and segs[1].isdigit():
+        return "book", f"halleonard.com/product/{segs[1]}", _slug_title(segs[2])
     if host == "openlibrary.org" and len(segs) >= 2 and segs[0] == "works":
         return "book", f"openlibrary.org/works/{segs[1]}", _slug_title(segs[2]) if len(segs) > 2 else None
     if re.fullmatch(r"books\.google\.[a-z.]+", host):
@@ -175,6 +177,9 @@ _COURSE_PATHS: dict[str, tuple[tuple[str, ...], int]] = {
     "proko.com": (("course", "courses"), 2),
     "schoolism.com": (("courses",), 2),
     "nma.art": (("courses",), 2),
+    "creatureartteacher.com": (("product",), 2),
+    "schoolofmotion.com": (("courses",), 2),
+    "truefire.com": (("courses", "c"), 2),
 }
 # Sites that are one course as a whole, so a link anywhere on them recommends it.
 _WHOLE_SITE_COURSES = {
@@ -188,6 +193,12 @@ _WHOLE_SITE_COURSES = {
     "javascript.info": "The Modern JavaScript Tutorial",
     "drawabox.com": "Drawabox",
     "ctrlpaint.com": "Ctrl+Paint",
+    "guitartricks.com": "Guitar Tricks",
+    "yousician.com": "Yousician",
+    "pianote.com": "Pianote",
+    "drumeo.com": "Drumeo",
+    "wanikani.com": "WaniKani",
+    "bunpro.jp": "Bunpro",
 }
 # Free books that are a whole website.
 _WHOLE_SITE_BOOKS = {
@@ -195,6 +206,7 @@ _WHOLE_SITE_BOOKS = {
     "eloquentjavascript.net": "Eloquent JavaScript",
     "learnyousomeerlang.com": "Learn You Some Erlang",
     "craftinginterpreters.com": "Crafting Interpreters",
+    "guidetojapanese.org": "Tae Kim's Guide to Learning Japanese",
 }
 
 
@@ -207,6 +219,11 @@ def _course(host: str, segs: list[str]):
         return "course", f"cs50.harvard.edu/{segs[0]}".lower(), None
     if host in _WHOLE_SITE_COURSES:
         return "course", host, _WHOLE_SITE_COURSES[host]
+    if host == "fender.com" and segs[:1] == ["play"]:
+        return "course", "fender.com/play", "Fender Play"
+    if (host.endswith(".teachable.com") and segs[:1] == ["p"] or host.endswith(".thinkific.com")
+            and segs[:1] == ["courses"]) and len(segs) >= 2:  # one creator's course school
+        return "course", f"{host}/{segs[0]}/{segs[1]}".lower(), _slug_title(segs[1])
     if host == "khanacademy.org" and len(segs) >= 2 and segs[0] not in ("profile", "login", "signup", "about"):
         return "course", f"khanacademy.org/{segs[0]}/{segs[1]}".lower(), _slug_title(segs[1])
     rule = _COURSE_PATHS.get(host)
