@@ -14,17 +14,26 @@ A comment gets the group it is closest to, but only when it is close enough
 (MIN_SIMILARITY) and clearly closer than to the other groups (MARGIN).
 Otherwise it counts as chat. Chat never counts either way.
 
+Only "for" is used. MiniLM measures what a sentence is about, not whether it is
+happy or unhappy, so on real comments the "against" group almost never won and
+was wrong when it did; complaints stay with the word rules. The "against"
+examples are kept because they pull complaint-like comments away from "for".
+Questions and requests ("does this work on Windows?", "please make one on X")
+are chat, whatever the model says.
+
 Only comments the word rules left undecided go through the model, so the
 rules' clear calls (and their tests) stay as they are.
 """
 
 import logging
-from collections.abc import Sequence
+import re
+import time
+
 
 log = logging.getLogger(__name__)
 
-MODEL_VERSION = "minilm-proto-1"  # change when the examples or thresholds change: cached votes are redone
-MIN_SIMILARITY = 0.45
+MODEL_VERSION = "minilm-for-2"  # change when the examples or thresholds change: cached votes are redone
+MIN_SIMILARITY = 0.40
 MARGIN = 0.06
 
 EXAMPLES = {
@@ -65,37 +74,64 @@ EXAMPLES = {
         "this looks delicious, can't wait to try it",
         "where can I buy that",
         "hello from Brazil",
+        "does this still work in the new version?",
+        "how do I fix this error I get at step 3",
+        "I wish you had explained the last part",
+        "thank you for uploading",
     ],
 }
 GROUPS = tuple(EXAMPLES)
 
 
+# Questions and requests are chat even when they mention "worked" or "understand".
+ASKING = re.compile(r"\?|^(?:how|why|what|can|could|does|do|is|will|would|should|where|which)\b|"
+                    r"\b(?:please|pls|plz) (?:make|do|show|explain|help)|\bcan you\b|\bcould you\b", re.I)
+CHUNK = 256  # comments per model call, so the time budget is checked between calls
+
+
 class _Examples:
-    vectors: dict[str, list[Sequence[float]]] | None = None
+    matrix = None  # numpy array of example vectors
+    groups: list[int] = []
     model: object | None = None
 
 
-def _dot(a: Sequence[float], b: Sequence[float]) -> float:
-    return sum(x * y for x, y in zip(a, b))
+def _example_matrix(embedder):
+    import numpy as np  # comes with sentence-transformers (requirements-ml.txt)
+
+    if _Examples.matrix is None or _Examples.model is not embedder:
+        flat = [(g, sentence) for g, group in enumerate(GROUPS) for sentence in EXAMPLES[group]]
+        _Examples.matrix = np.asarray(embedder.encode([s for _, s in flat]), dtype=np.float32)
+        _Examples.groups = [g for g, _ in flat]
+        _Examples.model = embedder
+    return _Examples.matrix, np.asarray(_Examples.groups)
 
 
 def classify(texts: list[str], embedder) -> list[str]:
-    """'for' / 'against' / 'none' per text. Vectors are normalised, so a dot product is the cosine."""
+    """'for' / 'none' per text."""
+    return classify_until(texts, embedder, None)[0]
+
+
+def classify_until(texts: list[str], embedder, deadline: float | None) -> tuple[list[str], bool]:
+    """(votes, finished). Vectors are normalised, so one matrix product gives every cosine.
+
+    deadline (a time.monotonic() value) is checked between chunks; texts not reached stay
+    'none' and finished is False, so the caller doesn't save an unfinished answer.
+    """
     if not texts or embedder is None:
-        return ["none"] * len(texts)
-    if _Examples.vectors is None or _Examples.model is not embedder:
-        flat = [(group, sentence) for group in GROUPS for sentence in EXAMPLES[group]]
-        vectors = embedder.encode([s for _, s in flat])
-        grouped: dict[str, list[Sequence[float]]] = {g: [] for g in GROUPS}
-        for (group, _), vector in zip(flat, vectors):
-            grouped[group].append(vector)
-        _Examples.vectors, _Examples.model = grouped, embedder
-    examples = _Examples.vectors
-    votes = []
-    for vector in embedder.encode(texts):
-        best = {g: max(_dot(vector, e) for e in examples[g]) for g in GROUPS}
-        ranked = sorted(GROUPS, key=lambda g: -best[g])
-        top, second = ranked[0], ranked[1]
-        clear = best[top] >= MIN_SIMILARITY and best[top] - best[second] >= MARGIN
-        votes.append(top if clear and top != "chat" else "none")
-    return votes
+        return ["none"] * len(texts), True
+    import numpy as np
+
+    examples, groups = _example_matrix(embedder)
+    votes: list[str] = []
+    for start in range(0, len(texts), CHUNK):
+        if deadline is not None and time.monotonic() > deadline:
+            return votes + ["none"] * (len(texts) - start), False
+        chunk = texts[start:start + CHUNK]
+        sims = np.asarray(embedder.encode(chunk), dtype=np.float32) @ examples.T
+        best = np.stack([sims[:, groups == g].max(axis=1) for g in range(len(GROUPS))], axis=1)
+        order = np.argsort(-best, axis=1)
+        for text, row, ranked in zip(chunk, best, order):
+            top, second = ranked[0], ranked[1]
+            clear = row[top] >= MIN_SIMILARITY and row[top] - row[second] >= MARGIN
+            votes.append("for" if clear and GROUPS[top] == "for" and not ASKING.search(text) else "none")
+    return votes, True
