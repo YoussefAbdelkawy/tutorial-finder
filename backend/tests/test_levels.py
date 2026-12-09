@@ -43,3 +43,58 @@ def test_title_outweighs_a_single_mention():
 
 def test_none_title():
     assert detect_level(None) == "unclear"
+
+
+from app.levels import asked_level, guess_levels, level_boost  # noqa: E402
+
+
+@pytest.mark.parametrize(("query", "level"), [
+    ("guitar for beginners", "beginner"),
+    ("advanced python decorators", "advanced"),
+    ("intermediate chess openings", "intermediate"),
+    ("python deep dive", "advanced"),
+    ("learn python in 1 hour", None),  # a speed, not a level
+    ("beginner to advanced python", None),  # two levels ask for none
+    ("how to make sourdough bread", None),
+])
+def test_level_a_search_asks_for(query, level):
+    assert asked_level(query) == level
+
+
+def test_asked_level_moves_matching_results_up_and_the_opposite_down():
+    assert level_boost("advanced", "advanced") > level_boost("advanced", "unclear") == 1.0
+    assert level_boost("advanced", "beginner") < level_boost("advanced", "intermediate") < 1.0
+    assert level_boost(None, "beginner") == 1.0
+
+
+def test_viewers_saying_their_own_level_count():
+    comments = ["As a complete beginner this was perfect", "I'm a beginner and finally got it"]
+    assert detect_level("SQL joins", comments) == "beginner"
+    assert detect_level("Jazz voicings", ["way over my head", "too advanced for me but great"]) == "advanced"
+
+
+def test_description_summary_counts_once():
+    assert detect_level("Knife skills", [], ["The basics every home cook needs", "For absolute beginners"]) == "unclear"
+    assert detect_level("Knife skills", ["great for beginners"], ["For absolute beginners"]) == "beginner"
+
+
+class WordModel:
+    """'easy'/'first' -> beginner, 'tips' -> intermediate, 'expert'/'internals' -> advanced."""
+
+    def encode(self, texts):
+        keys = {"beginner": ("beginner", "easy", "first", "basics", "never", "zero", "started"),
+                "intermediate": ("tips", "improve", "next", "mistakes", "level", "project"),
+                "advanced": ("advanced", "expert", "internals", "deep", "master", "difficult")}
+        out = []
+        for t in texts:
+            v = [sum(k in t.lower() for k in keys[lv]) for lv in ("beginner", "intermediate", "advanced")]
+            n = sum(x * x for x in v) ** 0.5 or 1
+            out.append([x / n for x in v])
+        return out
+
+
+def test_model_guesses_only_when_one_level_is_clearly_closer():
+    guesses = guess_levels({"a": "Your first easy sketch", "b": "Expert internals of the GIL", "c": "Cat video",
+                            "d": "Easy tips from an expert"}, WordModel())
+    assert guesses == {"a": "beginner", "b": "advanced"}  # "c" says nothing, "d" is torn
+    assert guess_levels({"a": "x"}, None) == {}

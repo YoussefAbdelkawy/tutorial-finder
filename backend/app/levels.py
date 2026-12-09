@@ -1,13 +1,27 @@
-"""Guess whether a video is for beginners, intermediate or advanced learners.
+"""Decide whether a result is for beginners, intermediate or advanced learners.
 
     detect_level("Python for Absolute Beginners") -> "beginner"
     detect_level("How to fix a merge conflict")   -> "unclear"
 
-Rules on the title (counted twice, since the creator chose it) and on what people
-said about the video (counted once each). The level with the most points wins,
-if it has at least 2 and no other level ties it. Otherwise "unclear": most
-how-to videos (fix this error, do this one thing) don't have a level, and the
-filter in the app only appears for topics where levels make sense.
+How a level is decided, strongest evidence first:
+
+1. Stated: what the creator and the people who used it say.
+   - the title (2 points: the creator chose it),
+   - the description's summary lines (1 point),
+   - each page or comment that mentions it (1 point), including viewers who
+     say their own level ("as a complete beginner this was perfect",
+     "too basic if you already play", "way over my head").
+   The level with the most points wins if it has at least 2 and no other
+   level ties it.
+2. Guessed: when nothing states a level, the local model compares the title
+   and summary with short descriptions of each level (guess_levels). It only
+   answers when one level is clearly closer than the others, and the card
+   says the level is a guess (level_basis "guessed").
+3. Otherwise "unclear": a one-off how-to ("fix this error") has no level.
+
+A search can ask for a level ("advanced python decorators", "guitar for
+beginners"): asked_level() reads it, and the ranker moves results of that
+level up and the opposite level down (level_boost).
 """
 
 import re
@@ -36,13 +50,89 @@ _CUES = {
 }
 MIN_POINTS = 2
 
+# Viewers saying their own level in a comment: "as a complete beginner", "too basic for me".
+_VIEWER_CUES = {
+    "beginner": [r"\bas an? (?:complete |total |absolute |)beginner\b", r"\bi'?m (?:a |an )?(?:complete |total |)beginner\b",
+                 r"\bnever (?:\w+ )?(?:before|in my life)\b", r"\bmy (?:very )?first (?:time|attempt|try)\b"],
+    "intermediate": [r"\btoo basic\b", r"\balready know the basics\b", r"\bas an intermediate\b",
+                     r"\bnext step after\b"],
+    "advanced": [r"\bover my head\b", r"\btoo advanced\b", r"\bnot for beginners\b", r"\bas a (?:professional|pro|senior)\b"],
+}
+# What a search asks for: "guitar for beginners", "advanced python". Narrower than the title cues:
+# "learn python in 1 hour" or "easy pancakes" don't ask for a level.
+_ASKED = {
+    "beginner": [r"\bfor (?:absolute |complete |total )?beginners?\b", r"\bbeginners?\b", r"\bbasics\b",
+                 r"\b101\b", r"\bgetting started\b", r"\bfrom scratch\b", r"\bfor dummies\b", r"\bnewbies?\b"],
+    "intermediate": [r"\bintermediate\b", r"\bbeyond the basics\b", r"\bnext level\b"],
+    "advanced": [r"\badvanced\b", r"\bdeep[- ]dive\b", r"\bexpert\b", r"\bin[- ]depth\b", r"\binternals\b",
+                 r"\bmasterclass\b"],
+}
+ASKED_BOOST = 1.2  # a result at the level the search asked for
+OPPOSITE_PENALTY = 0.7  # beginner when advanced was asked, or the other way round
+NEXT_DOOR_PENALTY = 0.9  # intermediate when beginner or advanced was asked, and the other way round
 
-def detect_level(title: str | None, mentions: Iterable[str] = ()) -> str:
+
+def asked_level(query: str | None) -> str | None:
+    """The level a search asks for, or None. Two levels at once ("beginner to advanced") ask for none."""
+    lower = (query or "").lower()
+    found = [level for level, patterns in _ASKED.items() if any(re.search(p, lower) for p in patterns)]
+    return found[0] if len(found) == 1 else None
+
+
+def level_boost(asked: str | None, level: str) -> float:
+    if not asked or level not in LEVELS:
+        return 1.0
+    if level == asked:
+        return ASKED_BOOST
+    if {asked, level} == {"beginner", "advanced"}:
+        return OPPOSITE_PENALTY
+    return NEXT_DOOR_PENALTY
+
+
+# Short descriptions of each level for the model's guess (guess_levels).
+LEVEL_EXAMPLES = {
+    "beginner": ["a complete beginner's first lesson, the basics from zero",
+                 "easy introduction for people who have never done it before",
+                 "getting started step by step, no experience needed"],
+    "intermediate": ["tips and techniques to improve once you know the basics",
+                     "the next step: common mistakes and how to get better",
+                     "practice a real project to level up your skills"],
+    "advanced": ["advanced in-depth techniques for experienced people",
+                 "an expert deep dive into the details and internals",
+                 "master difficult professional-level concepts and optimisation"],
+}
+GUESS_MIN_SIMILARITY = 0.30
+GUESS_MARGIN = 0.05
+
+
+def guess_levels(texts: dict[str, str], embedder) -> dict[str, str]:
+    """id -> level the model is fairly sure of, from each result's title and summary. Unsure ones are left out."""
+    if embedder is None or not texts:
+        return {}
+    flat = [(level, sentence) for level in LEVELS for sentence in LEVEL_EXAMPLES[level]]
+    ids = list(texts)
+    vectors = embedder.encode([s for _, s in flat] + [texts[i] for i in ids])
+    examples, items = vectors[:len(flat)], vectors[len(flat):]
+    out = {}
+    for item_id, vector in zip(ids, items):
+        best = {level: 0.0 for level in LEVELS}
+        for (level, _), example in zip(flat, examples):
+            best[level] = max(best[level], sum(x * y for x, y in zip(vector, example)))
+        ranked = sorted(LEVELS, key=lambda lv: -best[lv])
+        if best[ranked[0]] >= GUESS_MIN_SIMILARITY and best[ranked[0]] - best[ranked[1]] >= GUESS_MARGIN:
+            out[item_id] = ranked[0]
+    return out
+
+
+def detect_level(title: str | None, mentions: Iterable[str] = (), summary: Iterable[str] = ()) -> str:
+    """The stated level (rule 1 in the module notes), else "unclear"."""
     points = dict.fromkeys(LEVELS, 0)
-    texts = [(title or "", 2)] + [(m or "", 1) for m in mentions]
+    about = " ".join(s for s in summary if s)
+    texts = [(title or "", 2)] + ([(about, 1)] if about else []) + [(m or "", 1) for m in mentions]
     for text, weight in texts:
-        lower = text.lower()
-        for level, patterns in _CUES.items():
+        lower = text.lower().replace("’", "'")
+        cues = _CUES if weight > 1 else {lv: _CUES[lv] + _VIEWER_CUES[lv] for lv in LEVELS}
+        for level, patterns in cues.items():  # each text counts once per level
             if any(re.search(p, lower) for p in patterns):
                 points[level] += weight
     best = max(LEVELS, key=points.get)
