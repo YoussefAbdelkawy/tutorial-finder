@@ -190,6 +190,16 @@ button { touch-action: manipulation; }
 .meta { display: flex; flex-wrap: wrap; gap: .1rem .9rem; margin: .3rem 0 0; color: var(--muted); font-size: .875rem; font-variant-numeric: tabular-nums; }
 .meta .from { color: var(--ink); overflow-wrap: anywhere; }
 
+/* Books: reader rating, who it suits, the blurb. */
+.rating { display: flex; flex-wrap: wrap; align-items: center; gap: .1rem .45rem; margin: .45rem 0 0; color: var(--muted); font-size: .9375rem; font-variant-numeric: tabular-nums; }
+.rating strong { color: var(--ink); }
+.stars { --score: 0; position: relative; display: inline-block; font-size: 1rem; line-height: 1; letter-spacing: .05em; color: var(--line); }
+.stars::before { content: "★★★★★"; }
+.stars::after { content: "★★★★★"; position: absolute; inset: 0; width: calc(var(--score) / 5 * 100%); overflow: hidden; color: var(--brand); }
+.fit { margin: .3rem 0 0; color: var(--muted); font-size: .9375rem; }
+.blurb { margin: .45rem 0 0; font-size: .9375rem; color: var(--ink); max-width: 46rem; text-wrap: pretty;
+  display: -webkit-box; -webkit-line-clamp: 3; -webkit-box-orient: vertical; overflow: hidden; }
+
 .why { display: flex; gap: .4rem; align-items: flex-start; margin: .6rem 0 0; color: var(--trust); font-weight: 700; font-size: .9375rem; overflow-wrap: anywhere; }
 .why .icon { margin-top: .2em; }
 .why.weak { color: var(--muted); font-weight: 400; }

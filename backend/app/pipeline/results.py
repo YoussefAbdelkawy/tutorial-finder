@@ -33,6 +33,7 @@ from app.repo_language import wrong_language_repos
 from app.levels import asked_level, guess_levels, mixed_title
 from app.models import Mention, MentionScore, Search, SearchMention, SearchResult, Video
 from app.pipeline.search import normalise, run_search
+from app.book_info import add_book_info
 from app.channel_about import channel_about
 from app.comments import viewer_mentions
 from app.quality import apply_quality, from_lecture_list
@@ -159,6 +160,7 @@ def _card(row: SearchResult, video: Video | None) -> dict:
         "viewers": (row.details or {}).get("viewers"),  # {"for", "against", "read"}: the comment sample behind "why"
         "problems": details.get("problems", []),  # what the people who had problems said, both sides shown
         "more_quotes": (row.details or {}).get("more_quotes", []),  # each with "tone": for / against
+        "info": video.info if video else None,  # books: authors, year, pages, rating, ratings, verdict
     }
 
 
@@ -456,4 +458,9 @@ async def _video_rows(
             rows[i] = existing.get(i) or Video(video_id=i, status="ok")
             session.add(rows[i])
         session.flush()
+    try:  # titles of books come from _save_resource_titles, which ran before this
+        if await add_book_info(session, client, rows):
+            session.flush()
+    except Exception as error:  # noqa: BLE001 - a book card without its details is still a result
+        log.warning("search %s: book details skipped: %r", search.id, error)
     return rows

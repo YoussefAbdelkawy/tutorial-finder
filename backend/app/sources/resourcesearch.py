@@ -59,6 +59,17 @@ def subject_of(query: str) -> str:
     return " ".join(words) or query.strip()
 
 
+# Blank books sold under a subject's name: "Hair Dresser's Notebook", "Hair Dresser Gift Idea Lined Journal".
+_BLANK_BOOK = re.compile(r"\b(note ?books?|journals?|colou?ring|log ?books?|planners?|diary|diaries|sketch ?books?|"
+                         r"composition book|calendars?|gift ideas?|lined|blank|puzzles?|word search|stickers?)\b", re.I)
+
+
+def is_blank_book(title: str | None, query: str = "") -> bool:
+    """A notebook, journal, coloring book or gift to write in, not a book to learn from (unless asked for)."""
+    found = _BLANK_BOOK.search(title or "")
+    return bool(found) and found.group(0).lower() not in query.lower()
+
+
 def subject_variants(query: str) -> list[str]:
     """The subject, then its last two words when it is longer: "male hair dresser" -> ["male hair dresser", "hair dresser"]."""
     subject = subject_of(query)
@@ -142,6 +153,8 @@ class ResourceSearchSource(WebSearchSource):
             title = " ".join(filter(None, [doc.get("title"), doc.get("subtitle")]))
             if not str(doc.get("key", "")).startswith("/works/") or not names_subject(title, subject):
                 continue
+            if is_blank_book(title, subject):
+                continue
             authors = ", ".join((doc.get("author_name") or [])[:2])
             out.append(RawMention(
                 video_id=f"book:openlibrary.org{doc['key']}", source=self.name, site="openlibrary.org",
@@ -162,6 +175,8 @@ class ResourceSearchSource(WebSearchSource):
             if found is None or found.kind not in ("book", "course"):
                 log.info("resourcesearch: skipped %s (not one book or course)", r["url"])
                 continue  # a search page, a category, an author page
+            if found.kind == "book" and is_blank_book(r["title"], q):
+                continue
             out.append(RawMention(
                 video_id=found.id, source=self.name, site="web search", tier=Tier.SEARCH, url=r["url"],
                 text_snippet=f"[{r['title']}] {r['snippet']}"[:SNIPPET_CHARS],
