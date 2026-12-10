@@ -154,7 +154,7 @@ class GitHubListsSource(AwesomeListsSource):
         """Resource lists on GitHub that a web search finds for the subject: "owner/repo", best first."""
         if self.web is None or self.web.provider is None:
             return []
-        results = await self.web._search_web(f"{subject} awesome list resources", max_results=10, only=("github.com",))
+        results = await self.web._search_web(f"{subject} awesome OR all-in-one resources list", max_results=10, only=("github.com",))
         wanted = set(subject.split())
         out = []
         for r in results:
