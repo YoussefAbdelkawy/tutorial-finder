@@ -22,15 +22,15 @@
 }
 @media (prefers-color-scheme: dark) {
   :root:not([data-theme="light"]) {
-    --bg: #0b1020; --surface: #121a2b; --sunken: #0f1626; --ink: #e6eaf2; --muted: #a0a9b9; --faint: #6f7a8d;
-    --line: #232d42; --accent: #8aa4ff; --accent-soft: #1b2645; --trust: #5fd39a; --warn: #ff8a7a;
+    --bg: #141416; --surface: #1e1e21; --sunken: #28282c; --ink: #f2f2f3; --muted: #b0b0b8; --faint: #7d7d86;
+    --line: #303035; --accent: #8fa8ff; --accent-soft: #252b40; --trust: #5ad08f; --warn: #ff8c80;
     --shadow: 0 1px 2px rgb(0 0 0 / .3), 0 6px 20px rgb(0 0 0 / .25);
     color-scheme: dark;
   }
 }
 :root[data-theme="dark"] {
-  --bg: #0b1020; --surface: #121a2b; --sunken: #0f1626; --ink: #e6eaf2; --muted: #a0a9b9; --faint: #6f7a8d;
-  --line: #232d42; --accent: #8aa4ff; --accent-soft: #1b2645; --trust: #5fd39a; --warn: #ff8a7a;
+  --bg: #141416; --surface: #1e1e21; --sunken: #28282c; --ink: #f2f2f3; --muted: #b0b0b8; --faint: #7d7d86;
+  --line: #303035; --accent: #8fa8ff; --accent-soft: #252b40; --trust: #5ad08f; --warn: #ff8c80;
   --shadow: 0 1px 2px rgb(0 0 0 / .3), 0 6px 20px rgb(0 0 0 / .25);
   color-scheme: dark;
 }
@@ -50,6 +50,17 @@ button { touch-action: manipulation; }
 .skip:focus { left: 1rem; top: 1rem; background: var(--surface); padding: .5rem .75rem; z-index: 30; }
 
 .top, main { width: 100%; max-width: 60rem; margin: 0 auto; padding-inline: 1.25rem; }
+
+/* Theme switch */
+.theme {
+  display: inline-grid; place-items: center; width: 2.5rem; height: 2.5rem; flex: none;
+  border: 1px solid var(--line); border-radius: 999px; background: var(--surface); color: var(--muted); cursor: pointer;
+}
+.theme:hover { color: var(--ink); border-color: var(--faint); }
+.theme .icon { width: 1.15rem; height: 1.15rem; }
+.top { position: relative; }
+.theme { position: absolute; top: 1rem; right: 1.25rem; }
+.searched .theme { position: static; margin-left: 0; }
 
 /* Brand */
 .brand { display: inline-flex; align-items: center; gap: .5rem; text-decoration: none; font: 800 1.05rem/1 var(--display); letter-spacing: -.01em; }

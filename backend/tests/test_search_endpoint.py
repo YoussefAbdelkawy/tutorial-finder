@@ -400,3 +400,51 @@ def test_level_found_on_a_new_video_reaches_the_card(env, monkeypatch):
     body = client.get("/api/search", params={"q": "how to undo a git commit"}).json()
     git = next(r for r in body["results"] if r["video_id"] == GIT)
     assert git["level"] == "beginner"
+
+
+def test_first_results_carry_the_same_level_guesses_as_the_full_list(stream, monkeypatch):
+    """Levels used to show 0 on the first results and jump to their counts when the full list came."""
+    from app.pipeline import results
+
+    class SameForAll:  # a stand-in model: every text matches the query
+        def encode(self, texts):
+            return [[1.0] for _ in texts]
+
+    client, fake, _, _ = stream
+    app.dependency_overrides[get_sources] = lambda: [fake, SlowWeb()]
+    app.dependency_overrides[get_relevance_embedder] = lambda: SameForAll()
+    monkeypatch.setattr(results, "guess_levels", lambda texts, model: {i: "beginner" for i in texts})
+    first, full = pages(client, "how to undo a git commit")
+    assert first["final"] is False
+    git = next(r for r in first["results"] if r["video_id"] == GIT)
+    assert git["level"] == "beginner" and git["level_basis"] == "guessed"
+
+
+def test_comments_are_read_while_web_search_is_still_running(stream):
+    """The first results' best matches get their comments read during the web search wait,
+    so the full list doesn't wait for YouTube comments again."""
+    import asyncio
+
+    from app.main import get_http_maker
+
+    client, fake, _, _ = stream
+    asked: list[str] = []
+
+    class SlowerWeb(SlowWeb):
+        async def search(self, query, topic):
+            await asyncio.sleep(1.0)
+            return await super().search(query, topic)
+
+    async def handler(request: httpx.Request) -> httpx.Response:
+        if request.url.path.endswith("/commentThreads"):
+            asked.append(request.url.params["videoId"])
+            await asyncio.sleep(0.4)  # YouTube comments are slow
+            return httpx.Response(200, json={"items": []})
+        return youtube_handler(request)
+
+    app.dependency_overrides[get_sources] = lambda: [fake, SlowerWeb()]
+    app.dependency_overrides[get_http_maker] = lambda: lambda: httpx.AsyncClient(transport=httpx.MockTransport(handler))
+    first, full = pages(client, "how to undo a git commit")
+    assert first["final"] is False
+    assert full["timings"]["comments_and_captions"] < 0.3  # already read while web search ran
+    assert GIT in asked and asked.count(GIT) == 1  # read once, then reused from the cache

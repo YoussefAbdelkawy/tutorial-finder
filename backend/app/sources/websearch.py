@@ -244,7 +244,8 @@ class WebSearchSource(Source):
         log.info("websearch (%s): %d mentions from %d results", self.provider, len(mentions), len(results))
         return mentions
 
-    async def _search_web(self, q: str, youtube_only: bool = False, max_results: int = MAX_RESULTS) -> list[dict]:
+    async def _search_web(self, q: str, youtube_only: bool = False, max_results: int = MAX_RESULTS,
+                          only: tuple[str, ...] | None = None) -> list[dict]:
         """Run the search and return [{url, title, snippet}], the same shape for both services.
 
         youtube_only=True searches YouTube pages only (the videos themselves) instead of leaving them out.
@@ -252,26 +253,31 @@ class WebSearchSource(Source):
         """
         global _tavily_out_of_credits
         try:
-            return await self._search_with(self.provider, q, youtube_only, max_results)
+            return await self._search_with(self.provider, q, youtube_only, max_results, only)
         except httpx.HTTPStatusError as error:
             if (self.provider != "tavily" or error.response.status_code not in TAVILY_OUT_OF_CREDITS
                     or not self.settings.serper_api_key):
                 raise
             log.warning("websearch: Tavily is out of credits (%d), switching to Serper", error.response.status_code)
             _tavily_out_of_credits = True
-            return await self._search_with("serper", q, youtube_only, max_results)
+            return await self._search_with("serper", q, youtube_only, max_results, only)
 
-    async def _search_with(self, provider: str | None, q: str, youtube_only: bool, max_results: int) -> list[dict]:
+    async def _search_with(self, provider: str | None, q: str, youtube_only: bool, max_results: int,
+                           only: tuple[str, ...] | None = None) -> list[dict]:
+        """only: search these sites alone (book and course shops); youtube_only is the same with youtube.com."""
+        only = tuple(SKIP_HOSTS) if youtube_only else only
         if provider == "tavily":
             # raw_content brings each page's text with the result, so a page too slow to download in
             # time (most of the best "resources" lists) is still read. Same 1 credit per search.
-            request = {"query": q, "max_results": max_results, "search_depth": "basic",
-                       "include_raw_content": "markdown"}
-            request["include_domains" if youtube_only else "exclude_domains"] = list(SKIP_HOSTS)
+            request = {"query": q, "max_results": max_results, "search_depth": "basic"}
+            if not only or youtube_only:
+                request["include_raw_content"] = "markdown"
+            request["include_domains" if only else "exclude_domains"] = list(only or SKIP_HOSTS)
             headers = {"Authorization": f"Bearer {self.settings.tavily_api_key}"}
             url = TAVILY_URL
         else:
-            request = {"q": f"{q} site:youtube.com" if youtube_only else q, "num": max_results}
+            sites = "site:youtube.com" if youtube_only else " OR ".join(f"site:{h}" for h in only or ())
+            request = {"q": f"{q} {sites}".strip(), "num": max_results}
             headers = {"X-API-KEY": self.settings.serper_api_key}
             url = SERPER_URL
 

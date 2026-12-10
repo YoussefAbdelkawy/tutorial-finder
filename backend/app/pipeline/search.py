@@ -29,6 +29,7 @@ from app.sources.devto import DevToSource
 from app.sources.discourse import DiscourseSource
 from app.sources.github_lists import GitHubListsSource
 from app.sources.hackernews import HackerNewsSource
+from app.sources.resourcesearch import ResourceSearchSource
 from app.sources.stackexchange import StackExchangeSource
 from app.sources.videosearch import VideoSearchSource
 from app.sources.youtubesearch import YouTubeSearchSource
@@ -66,6 +67,7 @@ def build_sources(client: httpx.AsyncClient, settings: Settings, cache: Session 
         DiscourseSource(client, cache),
         WebSearchSource(client, settings, cache),
         VideoSearchSource(client, settings, cache),
+        ResourceSearchSource(client, settings, cache),
         YouTubeSearchSource(client, settings, cache),
         DevToSource(client, cache),
     ]

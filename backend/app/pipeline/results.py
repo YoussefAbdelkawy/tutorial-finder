@@ -29,6 +29,7 @@ from sqlalchemy.orm import Session
 from app import claude_mode
 from app.config import Settings
 from app.intent import apply_build_intent
+from app.repo_language import wrong_language_repos
 from app.levels import asked_level, guess_levels, mixed_title
 from app.models import Mention, MentionScore, Search, SearchMention, SearchResult, Video
 from app.pipeline.search import normalise, run_search
@@ -121,9 +122,11 @@ def _card(row: SearchResult, video: Video | None) -> dict:
     published = _aware(video.published_at) if video else None
     start = f"?t={row.jump_to_s}" if row.jump_to_s and kind_of(row.video_id) == "video" else ""  # youtu.be/ID?t=90
     url = resource_url(row.video_id) if is_resource_id(row.video_id) else watch_url(row.video_id) + start
-    level = (video.level if video else None) or "unclear"
-    # A level an earlier search found stays on the video (see the save below); it was stated there.
-    level_basis = (row.details or {}).get("level_basis") or ("stated" if level != "unclear" else None)
+    details = row.details or {}
+    # This search's level (guesses live only here), else one an earlier search found stated (saved below).
+    found = details.get("level") if details.get("level") != "unclear" else None
+    level = found or (video.level if video else None) or "unclear"
+    level_basis = details.get("level_basis") if found else ("stated" if level != "unclear" else None)
     return {
         "rank": row.rank,
         "video_id": row.video_id,
@@ -151,8 +154,10 @@ def _card(row: SearchResult, video: Video | None) -> dict:
         "quotes": row.quotes,
         "warnings": row.warnings,
         "jump_to_s": row.jump_to_s,
+        "level_reason": details.get("level_reason") if found else None,  # 'The title says "for beginners"': why it has this level
         "level_basis": level_basis,  # "stated" (title, description, people) or "guessed"
         "viewers": (row.details or {}).get("viewers"),  # {"for", "against", "read"}: the comment sample behind "why"
+        "problems": details.get("problems", []),  # what the people who had problems said, both sides shown
         "more_quotes": (row.details or {}).get("more_quotes", []),  # each with "tone": for / against
     }
 
@@ -214,8 +219,10 @@ async def find_videos(
     outcome = await run_search(session, query, client=client, settings=settings, sources=sources,
                                on_early=early if on_preview is not None else None)
     lap("sources")
+    early_comments = None
     if preview is not None:
-        await preview  # usually long done; its YouTube details are now saved, so the next step reuses them
+        # Usually long done; its YouTube details are now saved, so the next step reuses them.
+        early_comments = await preview
     search = session.get(Search, outcome.search_id)
     mentions = list(session.scalars(
         select(Mention).join(SearchMention, SearchMention.mention_id == Mention.id)
@@ -263,6 +270,8 @@ async def find_videos(
     # and, at the same time, the moment in the captions of the best matches nobody linked a time for.
     # Both wait on YouTube, so running them together costs the slower one instead of the sum.
     best = sorted((i for i in ids if kind_of(i) == "video" and videos[i].status == "ok"), key=lambda i: -relevance.get(i, 0))
+    if early_comments is not None:
+        await early_comments  # comments the preview started reading: now saved, so the call below reuses them
     comments_read: dict[str, int] = {}
     comments_task = viewer_mentions(session, client, settings.youtube_api_key, best[:COMMENT_CANDIDATES],
                                     {i: videos[i].channel_id for i in best[:COMMENT_CANDIDATES]}, comments_read,
@@ -273,14 +282,16 @@ async def find_videos(
     # What each channel says about itself, so a page on its own site or company isn't counted as a fan.
     about_task = channel_about(session, client, settings.youtube_api_key,
                                [v.channel_id for i, v in videos.items() if v.channel_id and i in relevance])
-    viewers, moments, about = await asyncio.gather(comments_task, captions_task, about_task)
+    # Repos in another programming language than the search names ("python" search, JavaScript repo).
+    language_task = wrong_language_repos(session, client, settings.github_token, query_fixed,
+                                         [i for i in ids if kind_of(i) == "repo" and relevance.get(i, 0) > 0])
+    viewers, moments, about, wrong_language = await asyncio.gather(comments_task, captions_task, about_task,
+                                                                   language_task)
+    for item_id in wrong_language:
+        relevance[item_id] = 0.0
     lap("comments_and_captions")
 
-    # Where nothing states a level, the model's guess from the title and summary (levels.py rule 2).
-    model = get_embedder() if embedder is True else embedder
-    level_texts = {i: ". ".join([videos[i].title or ""] + [b.get("text", "") for b in (videos[i].summary or [])])
-                   for i in ids if videos[i].title and relevance.get(i, 0) > 0 and not mixed_title(videos[i].title)}
-    guessed = await asyncio.to_thread(guess_levels, level_texts, model) if model is not None else {}
+    guessed = await _guess_levels(videos, ids, relevance, embedder)
 
     ranked = rank(
         relevance,
@@ -322,6 +333,17 @@ async def find_videos(
     return page
 
 
+async def _guess_levels(videos: dict[str, Video], ids: list[str], relevance: dict[str, float],
+                        embedder: Embedder | None | bool) -> dict[str, str]:
+    """Where nothing states a level, the model's guess from the title and summary (levels.py rule 2)."""
+    model = await asyncio.to_thread(get_embedder) if embedder is True else embedder
+    if model is None:
+        return {}
+    texts = {i: ". ".join([videos[i].title or ""] + [b.get("text", "") for b in (videos[i].summary or [])])
+             for i in ids if videos[i].title and relevance.get(i, 0) > 0 and not mixed_title(videos[i].title)}
+    return await asyncio.to_thread(guess_levels, texts, model)
+
+
 async def _send_preview(
     on_preview: Callable[[ResultsPage], Awaitable[None]],
     session: Session,
@@ -332,8 +354,12 @@ async def _send_preview(
     raw: list[RawMention],
     embedder: Embedder | None | bool,
     country: str | None,
-) -> None:
-    """Rank the mentions found so far and hand them to on_preview. Never breaks the real search."""
+) -> asyncio.Future | None:
+    """Rank the mentions found so far and hand them to on_preview. Never breaks the real search.
+
+    Returns the reading of the best matches' comments, started here so it runs while web search is
+    still going; the full search waits for it and then finds those pages and votes already saved.
+    """
     start = time.perf_counter()
     try:
         topic = load_topics().detect(query_fixed)
@@ -361,6 +387,8 @@ async def _send_preview(
         lecture_ids = {i for i in ids if from_lecture_list(urls.get(i, []))}
         relevance = apply_quality(query_fixed, apply_build_intent(query_fixed, dict(zip(ids, scores)), meta), meta,
                                   lecture_ids)
+        # The same level guesses as the full list, so the levels don't jump from 0 to their counts later.
+        guessed = await _guess_levels(videos, ids, relevance, embedder)
         ranked = rank(
             relevance,
             [MentionIn(video_id=m.video_id, source=m.source, site=m.site, tier=m.tier, url=m.url,
@@ -372,6 +400,7 @@ async def _send_preview(
              for i, v in videos.items()},
             changes_fast=_changes_fast(topic.name),
             asked=asked_level(query_fixed),
+            guessed_levels=guessed,
         )[:MAX_RESULTS]
         cards = []
         for position, r in enumerate(ranked, start=1):
@@ -380,17 +409,26 @@ async def _send_preview(
                 continue
             row = SearchResult(video_id=r.video_id, rank=position, score=r.score, relevance=r.relevance,
                                trust=r.trust, recommenders=r.recommenders, sites=r.sites, why=r.why, quotes=r.quotes,
-                               warnings=r.warnings, jump_to_s=r.jump_to_s if kind_of(r.video_id) == "video" else None)
+                               warnings=r.warnings, jump_to_s=r.jump_to_s if kind_of(r.video_id) == "video" else None,
+                               details=r.details)
             card = _card(row, video)
-            if video.level is None or r.level != "unclear":
-                card["level"] = r.level
+            if r.level != "unclear" or video.level is None:
+                card["level"] = r.level  # stated or guessed, as the full list decides it
             cards.append(card)
         page = ResultsPage(0, query, query_fixed, topic.name, False, cards, [], final=False,
                            asked_level=asked_level(query_fixed),
                            timings={"preview": round(time.perf_counter() - start, 2)})
         await on_preview(page)
+        best = sorted((i for i in ids if kind_of(i) == "video" and videos[i].status == "ok" and videos[i].title),
+                      key=lambda i: -relevance.get(i, 0))[:COMMENT_CANDIDATES]
+        if settings.youtube_api_key and best:
+            model = await asyncio.to_thread(get_embedder) if embedder is True else embedder
+            return asyncio.ensure_future(viewer_mentions(
+                session, client, settings.youtube_api_key, best, {i: videos[i].channel_id for i in best},
+                embedder=model))
     except Exception as error:  # noqa: BLE001 - the full results still come
         log.warning("preview skipped: %r", error)
+    return None
 
 
 async def _no_moments() -> dict[str, int]:

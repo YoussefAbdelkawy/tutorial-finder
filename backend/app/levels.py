@@ -17,6 +17,11 @@ How a level is decided, strongest evidence first:
    and summary with short descriptions of each level (guess_levels). It only
    answers when one level is clearly closer than the others, and the card
    says the level is a guess (level_basis "guessed").
+   Few titles say "intermediate". Words that usually mean "you know the
+   basics, now get better" (common mistakes, tips, techniques, exercises,
+   patterns, "improve your ...") count as intermediate, but only in the
+   title and only when no level is stated: "advanced techniques" stays
+   advanced, "10 beginner mistakes" stays beginner.
 3. Otherwise "unclear": a one-off how-to ("fix this error") has no level.
 
 A search can ask for a level ("advanced python decorators", "guitar for
@@ -49,6 +54,14 @@ _CUES = {
     ],
 }
 MIN_POINTS = 2
+
+# Weaker intermediate words, used only when the title states no level (rule 1 in the module notes).
+_IMPROVE_CUES = [
+    r"\bcommon mistakes\b", r"\bmistakes (?:to avoid|everyone makes|you'?re making)\b", r"\b(?:\d+ )?(?:pro )?tips\b",
+    r"\btechniques?\b", r"\bexercises?\b", r"\bdrills?\b", r"\bpractice routine\b", r"\bdesign patterns?\b",
+    r"\bpatterns\b", r"\bimprove your\b", r"\bget better at\b", r"\btake your .{1,20} to the next\b",
+    r"\bproject[- ]based\b", r"\bclean code\b", r"\brefactor(?:ing)?\b", r"\bpart [2-9]\b",
+]
 
 # Viewers saying their own level in a comment: "as a complete beginner", "too basic for me".
 _VIEWER_CUES = {
@@ -101,6 +114,7 @@ LEVEL_EXAMPLES = {
                  "an expert deep dive into the details and internals",
                  "master difficult professional-level concepts and optimisation"],
 }
+GUESS_REASON = "A guess by the local model from the title and description: nothing states a level"
 GUESS_MIN_SIMILARITY = 0.33
 GUESS_MARGIN = 0.06
 
@@ -134,17 +148,50 @@ def guess_levels(texts: dict[str, str], embedder) -> dict[str, str]:
 
 def detect_level(title: str | None, mentions: Iterable[str] = (), summary: Iterable[str] = ()) -> str:
     """The stated level (rule 1 in the module notes), else "unclear"."""
+    return explain_level(title, mentions, summary)[0]
+
+
+def _first_cue(text: str, patterns: list[str]) -> str | None:
+    for p in patterns:
+        if found := re.search(p, text):
+            return found.group(0)
+    return None
+
+
+def explain_level(title: str | None, mentions: Iterable[str] = (), summary: Iterable[str] = ()) -> tuple[str, str | None]:
+    """(level, why) - why names the words that decided it, e.g. 'The title says "for beginners"'."""
     points = dict.fromkeys(LEVELS, 0)
+    said: dict[str, list[tuple[str, str]]] = {lv: [] for lv in LEVELS}  # level -> [(where, words)]
     about = " ".join(s for s in summary if s)
-    texts = [(title or "", 2)] + ([(about, 1)] if about else []) + [(m or "", 1) for m in mentions]
-    for text, weight in texts:
+    texts = [(title or "", 2, "title")] + ([(about, 1, "description")] if about else []) + [
+        (m or "", 1, "people") for m in mentions]
+    for text, weight, where in texts:
         lower = text.lower().replace("’", "'")
         cues = _CUES if weight > 1 else {lv: _CUES[lv] + _VIEWER_CUES[lv] for lv in LEVELS}
         for level, patterns in cues.items():  # each text counts once per level
-            if any(re.search(p, lower) for p in patterns):
+            if (words := _first_cue(lower, patterns)) is not None:
                 points[level] += weight
+                said[level].append((where, words))
     best = max(LEVELS, key=points.get)
     top = points[best]
     if top < MIN_POINTS or sum(1 for p in points.values() if p == top) > 1:
-        return "unclear"
-    return best
+        lower = (title or "").lower().replace("’", "'")
+        if not any(points.values()) and (words := _first_cue(lower, _IMPROVE_CUES)) is not None:
+            return "intermediate", f'The title says "{words}", which is about getting better once you know the basics'
+        return "unclear", None
+    return best, _why(said[best])
+
+
+def _why(said: list[tuple[str, str]]) -> str:
+    parts = []
+    for where, words in said:
+        if where == "title":
+            parts.append(f'The title says "{words}"')
+        elif where == "description":
+            parts.append(f'the description says "{words}"')
+    people = [words for where, words in said if where == "people"]
+    if people:
+        parts.append(f'{len(people)} pages or comments say "{people[0]}"' if len(people) > 1
+                     else f'one page or comment says "{people[0]}"')
+    text = ", and ".join(parts)
+    return text[:1].upper() + text[1:]
