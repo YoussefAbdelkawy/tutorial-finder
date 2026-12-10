@@ -52,6 +52,21 @@ def query_words(query: str) -> set[str]:
     return {w for w in re.findall(r"[a-z0-9+#.]+", query.lower()) if len(w) > 1 and w not in STOPWORDS}
 
 
+# "how to build a rag app" is about RAG: building and apps are what every programming search says.
+BUILD_WORDS = frozenset("build building built create creating develop developing app apps application applications "
+                        "project projects own first simple scratch".split())
+
+
+def core_words(query: str) -> set[str]:
+    """The query's subject without the words of building something: "how to build a rag app" -> {"rag"}.
+
+    Matching lines of a resource list on "build" or "app" brings every "Build a Flashlight App" on the list.
+    When nothing else is left ("build an app"), the words stay.
+    """
+    words = query_words(query)
+    return (words - BUILD_WORDS) or words
+
+
 def has_word(text: str, words: set[str]) -> bool:
     """True if any of the words appears in text as a whole word ("rus" does not match "Rust")."""
     lower = text.lower()

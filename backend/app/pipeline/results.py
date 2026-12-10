@@ -42,6 +42,7 @@ from app.ranker import MIN_RELEVANCE, MentionIn, VideoIn, rank
 from app.relevance import Embedder, get_embedder, keyword_relevance, score_videos, sense_scores, video_text
 from app.sources.base import RawMention, Source
 from app.sources.resourcesearch import subject_of
+from app.sources.text import core_words, query_words
 from app.transcripts import find_moments
 from app.votes import classify_vote
 from app.resources import is_resource_id, kind_of, resource_url
@@ -81,6 +82,32 @@ SENSE_MIN = 0.35  # a book or course less like those videos than this is about a
 SENSE_ONE_WORD = 0.5  # a one-word subject ("claude") names many things: its books and courses must be clearly on topic
 
 
+CORE_WEIGHT = 0.9  # a resource on the subject itself ("RAG Techniques" for "how to build a rag app") counts nearly as much
+CORE_KINDS = frozenset({"book", "course", "repo", "article"})
+
+
+def add_core_relevance(query: str, relevance: dict[str, float], titles: dict[str, str | None], texts: dict[str, str],
+                       embedder) -> dict[str, float]:
+    """Score books, courses, repos and articles on the bare subject too, and keep the higher score.
+
+    "Knowledge Graphs for RAG" or a Coursera RAG course score low against "how to build a rag app"
+    because they don't say "build" or "app", yet they are exactly what someone building one reads.
+    Videos keep their full-query score: they are many, and the build words pick the right ones.
+    """
+    core = core_words(query)
+    if core == query_words(query):
+        return relevance
+    ids = [i for i in relevance if kind_of(i) in CORE_KINDS and i in texts]
+    if not ids:
+        return relevance
+    subject = " ".join(w for w in re.findall(r"[a-z0-9+#.]+", query.lower()) if w in core)
+    scores = score_videos(subject, [titles.get(i) for i in ids], [texts[i] for i in ids], embedder)
+    out = dict(relevance)
+    for i, s in zip(ids, scores):
+        out[i] = max(out[i], CORE_WEIGHT * s)
+    return out
+
+
 def drop_other_senses(relevance: dict[str, float], videos: dict[str, Video], texts: dict[str, str],
                       embedder: Embedder | None | bool, query: str = "") -> dict[str, float]:
     """Books and courses about another sense of the query's words get relevance 0.
@@ -102,7 +129,8 @@ def drop_other_senses(relevance: dict[str, float], videos: dict[str, Video], tex
         return relevance
     if scores is None:
         return relevance
-    bar = SENSE_ONE_WORD if len(subject_of(query).split()) == 1 else SENSE_MIN
+    one_word = len(subject_of(query).split()) == 1 or len(core_words(query)) == 1  # "build a rag app" is about "rag"
+    bar = SENSE_ONE_WORD if one_word else SENSE_MIN
     out = dict(relevance)
     for i, score in zip(checked, scores):
         title = videos[i].title if videos.get(i) is not None else None
@@ -331,6 +359,8 @@ async def find_videos(
         snippets.setdefault(m.video_id, []).append(m.text_snippet or "")
     texts = [video_text(videos[i].title, videos[i].channel, snippets[i]) for i in ids]
     relevance = dict(zip(ids, score_videos(query_fixed, [videos[i].title for i in ids], texts, embedder)))
+    relevance = add_core_relevance(query_fixed, relevance, {i: videos[i].title for i in ids}, dict(zip(ids, texts)),
+                                   embedder)
     meta = {i: (videos[i].title, videos[i].channel) for i in ids}
     urls: dict[str, list[str]] = {}
     for m in mentions:
@@ -388,6 +418,10 @@ async def find_videos(
         asked=asked_level(query_fixed),
         guessed_levels=guessed,
     )
+    shown = {r.video_id for r in ranked}
+    for i, rel in relevance.items():  # why a book, course or repo that was found isn't on the list
+        if kind_of(i) in ("book", "course", "repo") and i not in shown and rel > 0:
+            log.info("not ranked %.2f %s %s", rel, i, (videos[i].title or "")[:60] if i in videos else "")
     ranked = top_with_every_kind(ranked)
     for r in ranked:
         if not r.jump_to_s and r.video_id in moments:
@@ -473,9 +507,11 @@ async def _send_preview(
         texts = [video_text(videos[i].title, videos[i].channel, snippets[i]) for i in ids]
         # In a thread: the model works while web search keeps downloading pages.
         scores = await asyncio.to_thread(score_videos, query_fixed, [videos[i].title for i in ids], texts, embedder)
+        scores = await asyncio.to_thread(add_core_relevance, query_fixed, dict(zip(ids, scores)),
+                                         {i: videos[i].title for i in ids}, dict(zip(ids, texts)), embedder)
         meta = {i: (videos[i].title, videos[i].channel) for i in ids}
         lecture_ids = {i for i in ids if from_lecture_list(urls.get(i, []))}
-        relevance = apply_quality(query_fixed, apply_build_intent(query_fixed, dict(zip(ids, scores)), meta), meta,
+        relevance = apply_quality(query_fixed, apply_build_intent(query_fixed, scores, meta), meta,
                                   lecture_ids)
         relevance = await asyncio.to_thread(drop_other_senses, relevance, videos, dict(zip(ids, texts)), embedder,
                                               query_fixed)

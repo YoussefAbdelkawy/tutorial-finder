@@ -33,7 +33,7 @@ import re
 from app.cache import cached_fetch
 from app.resources import classify, page_as_article, page_as_course
 from app.sources.base import RawMention, Tier
-from app.sources.text import query_words
+from app.sources.text import core_words, query_words
 from app.sources.websearch import (NO_DOWNLOAD_HOSTS, SKIP_HOSTS, SOCIAL_HOSTS, VOTED_HOSTS, WebSearchSource,
                                    _host, _matches, _page_title)
 from app.topics import Topic
@@ -113,15 +113,18 @@ def rating_note(result: dict) -> str:
 
 
 def subject_variants(query: str) -> list[str]:
-    """The subject, then its last two words when it is longer: "male hair dresser" -> ["male hair dresser", "hair dresser"]."""
+    """The subject, then its core without words of building ("build rag app" -> "rag"), then its last two words
+    when it is longer: "male hair dresser" -> ["male hair dresser", "hair dresser"]."""
     subject = subject_of(query)
     words = subject.split()
-    return [subject] + ([" ".join(words[-2:])] if len(words) > 2 else [])
+    core = " ".join(w for w in words if w in core_words(subject))
+    variants = [subject, core] + ([" ".join(words[-2:])] if len(words) > 2 else [])
+    return list(dict.fromkeys(v for v in variants if v))
 
 
 def names_subject(title: str, subject: str) -> bool:
     """True when the title has most of the subject's words, or all of them run together ("Hairdresser")."""
-    wanted = query_words(subject)
+    wanted = core_words(subject)  # "build rag app": a RAG course names RAG, not building an app
     if not wanted:
         return False
     if len(wanted & query_words(title)) >= TITLE_MATCH * len(wanted):
