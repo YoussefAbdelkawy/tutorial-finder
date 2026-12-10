@@ -29,6 +29,7 @@ from sqlalchemy.orm import Session
 from app import claude_mode
 from app.config import Settings
 from app.intent import apply_build_intent
+from app.repo_language import wrong_language_repos
 from app.levels import asked_level, guess_levels, mixed_title
 from app.models import Mention, MentionScore, Search, SearchMention, SearchResult, Video
 from app.pipeline.search import normalise, run_search
@@ -121,9 +122,11 @@ def _card(row: SearchResult, video: Video | None) -> dict:
     published = _aware(video.published_at) if video else None
     start = f"?t={row.jump_to_s}" if row.jump_to_s and kind_of(row.video_id) == "video" else ""  # youtu.be/ID?t=90
     url = resource_url(row.video_id) if is_resource_id(row.video_id) else watch_url(row.video_id) + start
-    level = (video.level if video else None) or "unclear"
-    # A level an earlier search found stays on the video (see the save below); it was stated there.
-    level_basis = (row.details or {}).get("level_basis") or ("stated" if level != "unclear" else None)
+    details = row.details or {}
+    # This search's level (guesses live only here), else one an earlier search found stated (saved below).
+    found = details.get("level") if details.get("level") != "unclear" else None
+    level = found or (video.level if video else None) or "unclear"
+    level_basis = details.get("level_basis") if found else ("stated" if level != "unclear" else None)
     return {
         "rank": row.rank,
         "video_id": row.video_id,
@@ -151,8 +154,10 @@ def _card(row: SearchResult, video: Video | None) -> dict:
         "quotes": row.quotes,
         "warnings": row.warnings,
         "jump_to_s": row.jump_to_s,
+        "level_reason": details.get("level_reason") if found else None,  # 'The title says "for beginners"': why it has this level
         "level_basis": level_basis,  # "stated" (title, description, people) or "guessed"
         "viewers": (row.details or {}).get("viewers"),  # {"for", "against", "read"}: the comment sample behind "why"
+        "problems": details.get("problems", []),  # what the people who had problems said, both sides shown
         "more_quotes": (row.details or {}).get("more_quotes", []),  # each with "tone": for / against
     }
 
@@ -277,7 +282,13 @@ async def find_videos(
     # What each channel says about itself, so a page on its own site or company isn't counted as a fan.
     about_task = channel_about(session, client, settings.youtube_api_key,
                                [v.channel_id for i, v in videos.items() if v.channel_id and i in relevance])
-    viewers, moments, about = await asyncio.gather(comments_task, captions_task, about_task)
+    # Repos in another programming language than the search names ("python" search, JavaScript repo).
+    language_task = wrong_language_repos(session, client, settings.github_token, query_fixed,
+                                         [i for i in ids if kind_of(i) == "repo" and relevance.get(i, 0) > 0])
+    viewers, moments, about, wrong_language = await asyncio.gather(comments_task, captions_task, about_task,
+                                                                   language_task)
+    for item_id in wrong_language:
+        relevance[item_id] = 0.0
     lap("comments_and_captions")
 
     guessed = await _guess_levels(videos, ids, relevance, embedder)

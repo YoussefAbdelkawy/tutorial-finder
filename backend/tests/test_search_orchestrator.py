@@ -127,7 +127,7 @@ def test_build_sources_has_every_source_once():
     names = [s.name for s in build_sources(httpx.AsyncClient(), SETTINGS, cache=None)]
     assert sorted(names) == sorted(set(names))
     assert {"hackernews", "stackexchange", "websearch", "videosearch", "youtubesearch", "discourse", "awesome_lists",
-            "devto", "github_lists"} == set(names)
+            "devto", "github_lists", "resourcesearch"} == set(names)
 
 
 def test_normalise():
