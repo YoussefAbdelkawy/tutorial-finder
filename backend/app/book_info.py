@@ -1,8 +1,11 @@
 """Who wrote a book, when, what it is about, and what readers think of it.
 
 A book result starts as a bare title from a link ("The Men's Hair Book"). This
-fills in its card from Google Books (free, no key), with Open Library (free,
-no key) as the fallback:
+fills in its card from Google Books, with Open Library (free, no key) as the
+fallback. Google Books is free but its keyless quota is shared by everyone and
+often used up, so the YouTube key is sent along: it is a Google Cloud key, and
+works once the Books API is turned on for its project (free). Without it, or
+when Google says no, Open Library answers alone.
 
   - author(s) and the year it came out,
   - a short description (the first sentences of the publisher's blurb), which
@@ -42,6 +45,7 @@ MAX_BOOKS = 15
 TITLE_MATCH = 0.6  # share of our title's words the found book's title must have
 BLURB_SENTENCES = 2
 BLURB_CHARS = 220
+INFO_VERSION = 2  # bump to look every book up again (version 1 could take a same-named book's details)
 
 _ASIN_ISBN = re.compile(r"^book:amazon\.com/dp/(\d{9}[\dX])$", re.I)
 _OL_WORK = re.compile(r"^book:openlibrary\.org(/works/OL\w+W)$")
@@ -77,7 +81,10 @@ def blurb(description: str | None) -> list[str]:
 
 
 def _same_title(ours: str, theirs: str) -> bool:
-    wanted = query_words(ours.split(":")[0])  # "X: A Guide To ..." -> X; subtitles differ between editions
+    """Most of our title's words, subtitle included, are in theirs: "The Men's Hair Book: A Male's Guide To
+    Hair Care" is not the 1974 "The Men's Hair Book", though the main titles match."""
+    ours = re.sub(r"\s*(?:\.\.\.|…)\s*$", "", ours)  # a shop's cut-off title
+    wanted = query_words(ours)
     return bool(wanted) and len(wanted & query_words(theirs)) >= TITLE_MATCH * len(wanted)
 
 
@@ -99,13 +106,15 @@ def _google_info(item: dict) -> dict:
 
 
 class BookInfo:
-    def __init__(self, session: Session | None, client: httpx.AsyncClient):
+    def __init__(self, session: Session | None, client: httpx.AsyncClient, google_key: str = ""):
         self.session = session
         self.client = client
+        self.google_key = google_key
 
-    async def _get(self, source: str, url: str, params: dict) -> dict:
-        async def call() -> dict:
-            response = await self.client.get(url, params=params, timeout=CALL_TIMEOUT_S)
+    async def _get(self, source: str, url: str, params: dict, key: str = "") -> dict:
+        async def call() -> dict:  # the key is sent but never part of the cache entry
+            response = await self.client.get(url, params={**params, **({"key": key} if key else {})},
+                                             timeout=CALL_TIMEOUT_S)
             response.raise_for_status()
             return response.json()
 
@@ -120,15 +129,16 @@ class BookInfo:
         found = None
         try:
             data = await self._get("googlebooks", GOOGLE_BOOKS_URL,
-                                   {"q": query, "maxResults": 3, "printType": "books"})
+                                   {"q": query, "maxResults": 3, "printType": "books"}, self.google_key)
             for item in data.get("items") or []:
-                if isbn or _same_title(title, (item.get("volumeInfo") or {}).get("title") or ""):
+                v = item.get("volumeInfo") or {}
+                if isbn or _same_title(title, " ".join(filter(None, [v.get("title"), v.get("subtitle")]))):
                     found = _google_info(item)
                     break
         except (httpx.HTTPError, ValueError) as error:
             log.info("book info: Google Books skipped for %s: %r", item_id, error)
         if found is None or not found["authors"] or found["rating"] is None:
-            ol = await self._open_library(item_id, title)
+            ol = await self._open_library(item_id, title, isbn.group(1) if isbn else None)
             if ol and found:  # keep Google's blurb, take what it lacked from Open Library
                 found.update({k: v for k, v in ol.items() if v and not found.get(k)})
                 if found["rating"] is None and ol.get("rating") is not None:
@@ -138,10 +148,11 @@ class BookInfo:
             found["verdict"] = verdict(found.get("rating"), found.get("ratings"))
         return found
 
-    async def _open_library(self, item_id: str, title: str) -> dict | None:
+    async def _open_library(self, item_id: str, title: str, isbn: str | None = None) -> dict | None:
         work = _OL_WORK.match(item_id)
-        params = {"q": f"key:{work.group(1)}" if work else title.split(":")[0], "limit": 3,
-                  "fields": "key,title,author_name,first_publish_year,number_of_pages_median,"
+        q = f"key:{work.group(1)}" if work else f"isbn:{isbn}" if isbn else re.sub(r"\s*(?:\.\.\.|…)$", "", title)
+        params = {"q": q, "limit": 3,
+                  "fields": "key,title,subtitle,author_name,first_publish_year,number_of_pages_median,"
                             "ratings_average,ratings_count,subject"}
         try:
             data = await self._get("openlibrary_book", OPEN_LIBRARY_URL, params)
@@ -149,7 +160,7 @@ class BookInfo:
             log.info("book info: Open Library skipped for %s: %r", item_id, error)
             return None
         for doc in data.get("docs") or []:
-            if not work and not _same_title(title, doc.get("title") or ""):
+            if not (work or isbn) and not _same_title(title, f"{doc.get('title') or ''} {doc.get('subtitle') or ''}"):
                 continue
             about = []
             if work:
@@ -175,23 +186,26 @@ class BookInfo:
 
 
 def _apply(row: Video, info: dict) -> None:
-    row.info = info
-    if info.get("authors") and not row.channel:
+    ours = row.info is not None  # these fields came from an older lookup: replace them
+    row.info = {**info, "v": INFO_VERSION}
+    if info.get("authors") and (ours or not row.channel):
         row.channel = ", ".join(info["authors"][:2])
-    if info.get("year") and not row.published_at:
-        row.published_at = datetime(info["year"], 1, 1, tzinfo=UTC)
-    if info.get("about") and not row.summary:
+    if ours or not row.published_at:
+        row.published_at = datetime(info["year"], 1, 1, tzinfo=UTC) if info.get("year") else row.published_at
+    if info.get("about") and (ours or not row.summary):
         row.summary = [{"text": s, "at": None} for s in info["about"]]
-    if info.get("cover") and not row.thumbnail_url:
+    if info.get("cover") and (ours or not row.thumbnail_url):
         row.thumbnail_url = info["cover"]
 
 
-async def add_book_info(session: Session | None, client: httpx.AsyncClient, rows: dict[str, Video]) -> int:
+async def add_book_info(session: Session | None, client: httpx.AsyncClient, rows: dict[str, Video],
+                        google_key: str = "") -> int:
     """Fill in author, year, blurb and reader rating on book rows that don't have them yet. Returns how many."""
-    todo = [r for r in rows.values() if kind_of(r.video_id) == "book" and r.info is None and r.title][:MAX_BOOKS]
+    todo = [r for r in rows.values() if kind_of(r.video_id) == "book" and r.title
+            and (r.info or {}).get("v") != INFO_VERSION][:MAX_BOOKS]
     if not todo:
         return 0
-    finder = BookInfo(session, client)
+    finder = BookInfo(session, client, google_key)
     tasks = {asyncio.ensure_future(finder.look_up(r.video_id, r.title)): r for r in todo}
     done, pending = await asyncio.wait(tasks, timeout=TOTAL_TIMEOUT_S)
     for task in pending:

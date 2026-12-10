@@ -82,3 +82,31 @@ def test_two_listings_of_one_book_are_one_result():
              "book:amazon.com/dp/B00C6UZPIO": VideoIn("book:amazon.com/dp/B00C6UZPIO", title="The Men's Hair Book")}
     assert find_reuploads(books, {"book:amazon.com/dp/1482783339": 2}) == {
         "book:amazon.com/dp/B00C6UZPIO": "book:amazon.com/dp/1482783339"}
+
+
+def test_a_title_match_must_include_the_subtitle():
+    from app.book_info import _same_title
+    ours = "The Men's Hair Book: A Male's Guide To Hair Care, Hair Styles ..."
+    assert not _same_title(ours, "The men's hair book")  # a 1974 book with the same main title
+    assert _same_title(ours, "The Men's Hair Book A Male's Guide To Hair Care, Hair Styles, Hair Grooming")
+
+
+def test_the_key_is_sent_but_an_isbn_goes_to_open_library_by_isbn_when_google_refuses():
+    asked = []
+
+    def handler(request):
+        asked.append(request.url)
+        if request.url.host == "www.googleapis.com":
+            return httpx.Response(429)
+        return httpx.Response(200, json={"docs": [{"key": "/works/OL5W", "title": "Anything",
+                                                   "author_name": ["Rogelio Samson"], "first_publish_year": 2013}]})
+
+    row = Video(video_id="book:amazon.com/dp/1482783339", status="ok", title="The Men's Hair Book")
+
+    async def go():
+        async with httpx.AsyncClient(transport=httpx.MockTransport(handler)) as client:
+            return await add_book_info(None, client, {row.video_id: row}, google_key="k123")
+    assert asyncio.run(go()) == 1
+    assert asked[0].params["key"] == "k123"
+    assert asked[1].params["q"] == "isbn:1482783339"
+    assert row.channel == "Rogelio Samson"

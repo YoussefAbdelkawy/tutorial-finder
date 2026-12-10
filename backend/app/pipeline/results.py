@@ -459,7 +459,7 @@ async def _video_rows(
             session.add(rows[i])
         session.flush()
     try:  # titles of books come from _save_resource_titles, which ran before this
-        if await add_book_info(session, client, rows):
+        if await add_book_info(session, client, rows, settings.youtube_api_key):
             session.flush()
     except Exception as error:  # noqa: BLE001 - a book card without its details is still a result
         log.warning("search %s: book details skipped: %r", search.id, error)
