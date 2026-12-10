@@ -57,14 +57,19 @@ def fake_web(requests_seen):
     return handler
 
 
-def run(settings, query="learn python", seen=None):
+def run(settings, query="learn python", seen=None, pages_too=False):
+    """The mentions found; pages_too keeps the result pages themselves as article candidates too."""
     seen = [] if seen is None else seen
 
     async def go():
         async with httpx.AsyncClient(transport=httpx.MockTransport(fake_web(seen))) as client:
             return await WebSearchSource(client, settings).search(query, TOPIC)
 
-    return asyncio.run(go())
+    return [m for m in asyncio.run(go()) if pages_too or not is_page_itself(m)]
+
+
+def is_page_itself(m):
+    return m.video_id.startswith("article:") and m.tier == Tier.SEARCH
 
 
 TAVILY = Settings(_env_file=None, tavily_api_key="tvly-test")
@@ -201,7 +206,7 @@ def test_one_failing_phrasing_does_not_stop_the_others():
         async with httpx.AsyncClient(transport=httpx.MockTransport(handler)) as client:
             return await WebSearchSource(client, TAVILY).search("learn python", TOPIC)
 
-    assert len(asyncio.run(go())) == 4
+    assert len([m for m in asyncio.run(go()) if not is_page_itself(m)]) == 4
 
 
 def test_reddit_phrasing_names_the_topics_subreddit():
@@ -483,3 +488,12 @@ def test_serper_is_always_asked_for_ten_results():
     fifteen, eight = asyncio.run(go())
     assert sent == [10, 10]
     assert len(fifteen) == 10 and len(eight) == 8
+
+
+def test_result_pages_are_article_candidates_for_any_topic():
+    # Seen live: "how to become a male hair dresser" had 0 articles though the search found career guides.
+    pages = [m for m in run(TAVILY, pages_too=True) if is_page_itself(m)]
+    assert [(m.video_id, m.title) for m in pages] == [
+        ("article:realpython.com/best-python-videos", "Best Python videos"),
+        ("article:cs.stanford.edu/python-notes", "CS notes"),
+    ]  # not the reddit thread (a forum) and not the YouTube video

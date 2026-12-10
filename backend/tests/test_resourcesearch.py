@@ -62,3 +62,39 @@ def test_without_a_web_search_key_the_library_still_answers_and_errors_are_skipp
         return httpx.Response(500)
 
     assert run(Settings(tavily_api_key="", serper_api_key=""), handler) == []
+
+
+def test_a_long_subject_is_tried_again_with_its_last_two_words():
+    # Seen live: "how to become a male hair dresser" found no books or courses at all.
+    asked = []
+
+    def handler(request):
+        if request.url.host == "openlibrary.org":
+            q = request.url.params["q"]
+            asked.append(("library", q))
+            docs = [{"key": "/works/OL9W", "title": "The Hairdresser's Handbook"}] if q == "hair dresser" else []
+            return httpx.Response(200, json={"docs": docs})
+        body = json.loads(request.content)
+        asked.append(("web", body["query"]))
+        if body["query"] == "hair dresser online course":
+            return httpx.Response(200, json={"results": [
+                {"url": "https://www.udemy.com/course/barbering-basics/", "title": "Barbering Basics", "content": ""}]})
+        return httpx.Response(200, json={"results": []})
+
+    mentions = run(Settings(tavily_api_key="k"), handler, query="how to become a male hair dresser")
+    assert {m.video_id for m in mentions} == {"book:openlibrary.org/works/OL9W", "course:udemy.com/course/barbering-basics"}
+    assert ("library", "male hair dresser") in asked and ("library", "hair dresser") in asked
+    assert ("web", "male hair dresser book") in asked and ("web", "hair dresser book") in asked
+
+
+def test_a_short_subject_is_searched_once():
+    asked = []
+
+    def handler(request):
+        asked.append(request.url.host)
+        if request.url.host == "openlibrary.org":
+            return httpx.Response(200, json={"docs": []})
+        return httpx.Response(200, json={"results": []})
+
+    run(Settings(tavily_api_key="k"), handler)
+    assert sorted(asked) == ["api.tavily.com", "api.tavily.com", "openlibrary.org"]

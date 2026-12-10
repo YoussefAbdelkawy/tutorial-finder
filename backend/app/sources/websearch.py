@@ -6,7 +6,8 @@ With neither key the source reports itself as not configured and is skipped.
 Steps:
   1. Search the web for the query plus "youtube tutorial", leaving out youtube.com
      itself (we want pages that recommend videos, not the videos).
-  2. Look for YouTube links in each result's snippet.
+  2. Look for YouTube links in each result's snippet. A result that is itself a
+     book, course or article page is a candidate of that kind.
   3. Download the top pages and look for links in their HTML. Reddit pages are not
      downloaded: their terms forbid scraping, so for Reddit we only use the snippet
      that the search service returns.
@@ -29,7 +30,7 @@ from app.topics import Topic
 from app.ownership import page_owners
 from app import shortlinks
 from app.named_books import isbn_titles, look_up, named_books
-from app.resources import classify, context_around, find_links
+from app.resources import classify, context_around, find_links, page_as_article
 from app.youtube_links import watch_url
 
 log = logging.getLogger(__name__)
@@ -236,6 +237,16 @@ class WebSearchSource(Source):
                             owners=owners.get(r["url"], []),
                         )
                     )
+            # The page itself as an article ("How to become a barber" on a careers site): a candidate,
+            # so the Articles tab has something for any topic, not only where pages link blog posts.
+            article = None if _matches(host, VOTED_HOSTS + SOCIAL_HOSTS + NO_DOWNLOAD_HOSTS) else page_as_article(r["url"])
+            if article is not None and article.id not in seen:
+                seen.add(article.id)
+                mentions.append(RawMention(
+                    video_id=article.id, source=self.name, site=host, tier=Tier.SEARCH, url=r["url"],
+                    text_snippet=f"[{r['title']}] {r['snippet']}"[:SNIPPET_CHARS],
+                    title=_page_title(r["title"]) or article.title,
+                ))
         # A book linked by its cover picture has no words: its ISBN names it.
         titled = {m.video_id for m in mentions if m.title}
         nameless = [m.video_id for m in mentions if not m.title and m.video_id not in titled]

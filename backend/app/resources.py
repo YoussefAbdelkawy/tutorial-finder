@@ -110,6 +110,32 @@ def classify(url: str) -> Resource | None:
     return Resource(id=f"{kind}:{canonical}", kind=kind, url="https://" + canonical, title=title)
 
 
+def page_as_article(url: str) -> Resource | None:
+    """A web search result as an article: a single post or guide, not a home page, a section or a shop.
+
+    classify() only knows articles on blog sites; a search result for "how to become a hairdresser"
+    is mostly career guides on other sites, which name the post in the address: /how-to-become-a-barber.
+    """
+    found = classify(url)
+    if found is not None:
+        return found if found.kind == "article" else None  # a book, course or repo is not an article
+    try:
+        parts = urlsplit(html.unescape(url.strip()))
+    except ValueError:
+        return None
+    host, segs = _host(parts.netloc), _seg(parts.path)
+    if parts.scheme not in ("http", "https") or "." not in host or not segs:
+        return None
+    if host.endswith("wikipedia.org") and segs[0] == "wiki" and len(segs) == 2 and ":" not in segs[1]:
+        return Resource(f"article:{host}/wiki/{segs[1]}", "article", f"https://{host}/wiki/{segs[1]}",
+                        unquote(segs[1]).replace("_", " "))
+    slug = re.sub(r"\.(?:html?|php|aspx?)$", "", segs[-1], flags=re.I)
+    if slug.lower() in _ARTICLE_SECTIONS or len(slug) < 8 or not re.search(r"[a-z]{2,}[-_][a-z]{2,}", slug, re.I):
+        return None
+    path = f"{host}/{'/'.join(segs)}"
+    return Resource(f"article:{path.lower()}", "article", "https://" + path, _slug_title(slug))
+
+
 def _repo(host: str, segs: list[str]):
     if host not in ("github.com", "gitlab.com", "codeberg.org") or len(segs) < 2:
         return None
