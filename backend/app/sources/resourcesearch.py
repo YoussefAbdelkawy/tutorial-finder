@@ -133,7 +133,8 @@ def names_subject(title: str, subject: str) -> bool:
 def shop_title(title: str | None) -> str | None:
     """A shop page's title without the shop: "Sand Art For Beginners: Jordan, Barry: 9798...: Amazon.com: Books"."""
     title = re.sub(r"^Amazon\.[a-z.]+\s*:\s*", "", title or "", flags=re.I)
-    title = re.sub(r"^Get a copy of\s+", "", title, flags=re.I)  # Goodreads' "get a copy" page  # "Amazon.com: X eBook : ..."
+    title = re.sub(r"^Get a copy of\s+", "", title, flags=re.I)  # Goodreads' "get a copy" page
+    title = re.sub(r"\s+a book by [^|]{2,60}$", "", title, flags=re.I)  # bookshop.org: "X a book by Mhdi Ali"  # "Amazon.com: X eBook : ..."
     title = re.split(r"\s+(?:eBook|Kindle Edition|Paperback|Hardcover)\b", title, maxsplit=1, flags=re.I)[0]
     title = re.split(r"\s*[:|-]\s*Amazon\.[a-z.]+\b", title, maxsplit=1, flags=re.I)[0]
     title = re.sub(r"(?:\s*:\s*(?:[\w.'-]+, [\w. '-]+|\d{9,13}[\dX]?))+$", "", title)  # ": Jordan, Barry: 979..."
