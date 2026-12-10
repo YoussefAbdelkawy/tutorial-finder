@@ -139,6 +139,24 @@ def test_a_guessed_level_says_so():
     assert r.details["level_reason"].startswith("A guess by the local model")
 
 
+def test_the_creators_own_description_counts_once():
+    # Seen live: the description said "masterclass" and so did the search snippet (the same words), which
+    # counted as a person too and made a career intro "advanced".
+    snippet = "Here is an expert series on a career in Cosmetology"
+    videos = {"a": VideoIn("a", title="Hairdresser Episode 1", summary=[snippet])}
+    mentions = [m("a", tier=Tier.SEARCH, vote="none", source="youtubesearch", site="youtube.com", text=snippet)]
+    (r,) = rank({"a": 0.9}, mentions, videos, now=NOW)
+    assert r.level == "unclear"
+
+
+def test_a_search_snippet_is_the_description_when_there_is_none():
+    mentions = [m("book:x", tier=Tier.SEARCH, vote="none", source="resourcesearch", site="web search",
+                  text="An easy introduction for complete beginners"),
+                m("book:x", author="bob", text="perfect for beginners")]
+    (r,) = rank({"book:x": 0.9}, mentions, {}, now=NOW)
+    assert r.level == "beginner"
+
+
 def test_trust_boost_direction():
     assert trust_boost(0) == 1
     assert trust_boost(5) > trust_boost(1) > 1

@@ -354,8 +354,12 @@ def rank(
         thin = len(people) == 1 and all(
             (m.vote == "none" or m.source in LIST_SOURCES) and m.tier != Tier.VIEWER and Tier(m.tier).recommends
             for m in people.values())
-        level, level_reason = explain_level(video.title if video else None, [m.text for m in ms],
-                                            video.summary if video else ())
+        # A search match's text is the creator's own description, not someone who used it: it counts
+        # once, as the description, and only when there is no description already.
+        said = [m.text for m in ms if Tier(m.tier).recommends]
+        about = (video.summary if video and video.summary else
+                 [m.text for m in ms if not Tier(m.tier).recommends][:1])
+        level, level_reason = explain_level(video.title if video else None, said, about)
         if (levels or {}).get(vid):  # Claude mode's judgement
             level, level_reason = levels[vid], "Judged by Claude from the title and description"
         level_basis = "stated" if level != "unclear" else None
