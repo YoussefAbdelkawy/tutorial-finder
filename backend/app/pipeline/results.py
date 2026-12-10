@@ -211,6 +211,14 @@ async def find_videos(
         timings[step] = round(now - clock, 2)
         clock = now
 
+    async def timed(step: str, work: Awaitable):
+        """Run one of the parallel parts, noting how long it took (shown in the search's timings log)."""
+        started = time.perf_counter()
+        try:
+            return await work
+        finally:
+            timings[step] = round(time.perf_counter() - started, 2)
+
     preview: asyncio.Future | None = None
 
     def early(raw: list[RawMention]) -> None:
@@ -254,6 +262,7 @@ async def find_videos(
             vote=verdict, reason=reason, model=model,
         ))
 
+    lap("votes")
     snippets: dict[str, list[str]] = {}
     for m in mentions:
         snippets.setdefault(m.video_id, []).append(m.text_snippet or "")
@@ -289,8 +298,9 @@ async def find_videos(
                                          [i for i in ids if kind_of(i) == "repo" and relevance.get(i, 0) > 0])
     # Book details wait on Google Books / Open Library, so they run alongside the comments too.
     books_task = _book_details(session, client, settings, videos, relevance, search)
-    viewers, moments, about, wrong_language, _ = await asyncio.gather(comments_task, captions_task, about_task,
-                                                                      language_task, books_task)
+    viewers, moments, about, wrong_language, _ = await asyncio.gather(
+        timed("·comments", comments_task), timed("·captions", captions_task), timed("·channels", about_task),
+        timed("·repo_languages", language_task), timed("·books", books_task))
     for item_id in wrong_language:
         relevance[item_id] = 0.0
     lap("comments_and_captions")
