@@ -2,6 +2,7 @@
 from functools import lru_cache
 from pathlib import Path
 
+from pydantic import field_validator
 from pydantic_settings import BaseSettings, SettingsConfigDict
 
 # .env sits in the repository root, one level above backend/
@@ -12,6 +13,16 @@ class Settings(BaseSettings):
     model_config = SettingsConfigDict(env_file=ENV_FILE, extra="ignore")
 
     database_url: str = "postgresql+psycopg://finder:finder@localhost:5432/finder"
+
+    @field_validator("database_url")
+    @classmethod
+    def _use_psycopg(cls, url: str) -> str:
+        """Hosted databases (Neon, Vercel) hand out postgres://... or postgresql://... URLs;
+        SQLAlchemy needs the driver named, and the installed one is psycopg (version 3)."""
+        for prefix in ("postgres://", "postgresql://"):
+            if url.startswith(prefix):
+                return "postgresql+psycopg://" + url[len(prefix):]
+        return url
 
     youtube_api_key: str = ""
     tavily_api_key: str = ""

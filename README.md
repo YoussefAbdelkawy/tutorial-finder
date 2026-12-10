@@ -90,6 +90,23 @@ Everything runs on free rules and local models by default. Claude mode is option
 - Works at phone width with no sideways scrolling.
 - Typos are fixed, and empty results suggest how to rephrase.
 
+## Put it online (Vercel + Neon, free)
+
+The repository deploys to Vercel as it is: `index.py` (root) hands Vercel the FastAPI app,
+`pyproject.toml` lists what to install (the PyTorch-free relevance model, which fits
+Vercel's 500 MB limit), and `backend/vercel_build.py` runs on each deploy to download the
+model and create the database tables.
+
+1. On vercel.com, **Add New > Project**, import `tutorial-finder`. Keep the root directory
+   as the repository root and the framework preset as detected (FastAPI).
+2. In the project, **Storage > Create Database > Neon** (free). It adds `DATABASE_URL`
+   for you; `postgres://` URLs are converted to the psycopg driver automatically.
+3. **Settings > Environment Variables**: add `YOUTUBE_API_KEY`, `SERPER_API_KEY` and/or
+   `TAVILY_API_KEY`, `GITHUB_TOKEN`, `STACKEXCHANGE_KEY` (optional), and
+   `RELEVANCE_ENGINE=onnx`.
+4. **Deployments > Redeploy** so the build sees the database and keys. Open the link and
+   search once for each demo query to warm the cache.
+
 ## Project layout
 
 ```
