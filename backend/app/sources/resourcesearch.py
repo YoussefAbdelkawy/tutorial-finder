@@ -137,6 +137,11 @@ def shop_title(title: str | None) -> str | None:
     return _page_title(title)
 
 
+def _readers(doc: dict) -> tuple[int, int]:
+    """How widely read an Open Library book is: people who logged it, rated it, and how many editions."""
+    return (doc.get("readinglog_count") or 0) + 10 * (doc.get("ratings_count") or 0), doc.get("edition_count") or 0
+
+
 class ResourceSearchSource(WebSearchSource):
     name = "resourcesearch"
     tier = Tier.SEARCH
@@ -178,7 +183,8 @@ class ResourceSearchSource(WebSearchSource):
         return list(found.values())
 
     async def _open_library(self, subject: str) -> list[RawMention]:
-        params = {"q": subject, "limit": 20, "fields": "key,title,subtitle,author_name,first_publish_year,subject"}
+        params = {"q": subject, "limit": 40, "fields": "key,title,subtitle,author_name,first_publish_year,subject,"
+                                                     "readinglog_count,ratings_count,edition_count"}
 
         async def call() -> dict:
             response = await self.client.get(OPEN_LIBRARY_URL, params=params, timeout=OPEN_LIBRARY_TIMEOUT_S)
@@ -188,7 +194,9 @@ class ResourceSearchSource(WebSearchSource):
         data = await (cached_fetch(self.cache, "openlibrary_search", params, call, ttl_seconds=CACHE_TTL_S)
                       if self.cache else call())
         out = []
-        for doc in data["docs"]:
+        # The books most people read first: a library's best match for a word is often an obscure book
+        # nobody rated, and a well-read book is both the safer pick and the one its card has numbers for.
+        for doc in sorted(data["docs"], key=_readers, reverse=True):
             title = " ".join(filter(None, [doc.get("title"), doc.get("subtitle")]))
             if not str(doc.get("key", "")).startswith("/works/") or not names_subject(title, subject):
                 continue
