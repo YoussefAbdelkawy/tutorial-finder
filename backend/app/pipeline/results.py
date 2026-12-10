@@ -388,6 +388,10 @@ async def find_videos(
         asked=asked_level(query_fixed),
         guessed_levels=guessed,
     )
+    shown = {r.video_id for r in ranked}
+    for i, rel in relevance.items():  # why a book, course or repo that was found isn't on the list
+        if kind_of(i) in ("book", "course", "repo") and i not in shown and rel > 0:
+            log.info("not ranked %.2f %s %s", rel, i, (videos[i].title or "")[:60] if i in videos else "")
     ranked = top_with_every_kind(ranked)
     for r in ranked:
         if not r.jump_to_s and r.video_id in moments:
