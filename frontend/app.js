@@ -46,6 +46,41 @@ const HINT = hint.textContent;
 const SLOW_MS = 400; // only show the loading message if the answer isn't instant
 const SKELETONS = 4;
 
+// The big "still searching" box: what is on screen already and what is still being looked for.
+// The bar fills over about EXPECTED_S seconds and stops at 90% until the full list arrives.
+const progress = document.getElementById("progress");
+const EXPECTED_S = 20;
+const STILL = { book: "books", course: "courses", article: "articles", repo: "GitHub repos" };
+
+function showProgress(results) {
+  const bar = progress.querySelector(".progress-bar span");
+  if (results === null) { // done
+    progress.hidden = true;
+    bar.style.transition = "none";
+    bar.style.width = "0";
+    return;
+  }
+  const first = progress.hidden;
+  progress.hidden = false;
+  const have = new Set(results.map((r) => tabOf(kindOf(r))));
+  const missing = Object.entries(STILL).filter(([k]) => k !== "repo" && !have.has(k)).map(([, name]) => name);
+  progress.querySelector(".progress-title").textContent = results.length
+    ? `Showing the first ${counted(results)}. Still searching…`
+    : "Searching…";
+  const looking = [...missing, "what people say in YouTube comments", "the best order for everything"];
+  progress.querySelector(".progress-text").textContent =
+    `Still looking for ${looking.slice(0, -1).join(", ")} and ${looking.at(-1)}. ` +
+    "The list below will grow and may reorder. This usually takes 15 to 25 seconds.";
+  if (first) {
+    bar.style.transition = "none";
+    bar.style.width = "4%";
+    requestAnimationFrame(() => requestAnimationFrame(() => {
+      bar.style.transition = `width ${EXPECTED_S}s cubic-bezier(.2,.6,.4,1)`;
+      bar.style.width = "90%";
+    }));
+  }
+}
+
 function setStatus(text) {
   status.textContent = text;
   status.classList.remove("error");
@@ -235,6 +270,8 @@ function card(result) {
   }
   if (!result.why) why.remove();
 
+  balance(node.querySelector(".why") || node.querySelector(".meta"), result);
+
   const warnings = node.querySelector(".warnings");
   (result.warnings || []).forEach((w) => warnings.append(said(w, "warning")));
   if (!warnings.childElementCount) warnings.remove();
@@ -311,6 +348,41 @@ function card(result) {
     more.querySelector("summary").textContent = label[0].toUpperCase() + label.slice(1);
   }
   return node;
+}
+
+// Good against bad among the YouTube comments we read: a two-colour bar, the counts, and what
+// the unhappy viewers said most (the first complaint), so the bad side is never hidden.
+function balance(after, result) {
+  const v = result.viewers;
+  if (!isVideo(result) || !v || !v.read || !(v.for || v.against)) return;
+  const box = document.createElement("div");
+  box.className = "balance";
+  const bar = document.createElement("span");
+  bar.className = "balance-bar";
+  bar.setAttribute("aria-hidden", "true");
+  const good = Math.round((100 * v.for) / (v.for + v.against));
+  bar.style.setProperty("--good", `${good}%`);
+  const text = document.createElement("span");
+  text.className = "balance-text";
+  const up = document.createElement("b");
+  up.className = "up";
+  up.textContent = `${v.for} said it helped`;
+  const down = document.createElement("b");
+  down.className = v.against ? "down" : "none";
+  down.textContent = `${v.against} had problems`;
+  text.append(up, " · ", down, ` · from ${v.read} comment${v.read === 1 ? "" : "s"} read (${good}% good)`);
+  box.append(bar, text);
+  const warned = new Set((result.warnings || []).map((w) => w.text)); // a warning is already shown in red
+  const worst = (result.problems || []).find((q) => !warned.has(q.text));
+  if (worst) {
+    const p = document.createElement("p");
+    p.className = "complaint";
+    const q = document.createElement("q");
+    q.textContent = worst.text;
+    p.append("Main complaint: ", q, " ", source(worst));
+    box.append(p);
+  }
+  after.after(box);
 }
 
 // A book's card: what readers think (rating, how many rated it, a plain verdict), who it suits,
@@ -504,7 +576,7 @@ async function search(query, push = true) {
   panel.hidden = true;
   current = [];
   setStatus("");
-  const slow = setTimeout(() => setStatus("Reading Stack Exchange, Hacker News, forums, Reddit threads and curated lists…"), SLOW_MS);
+  const slow = setTimeout(() => showProgress([]), SLOW_MS);
   try {
     // The answer comes as one JSON page per line: first what the quick sources found, then the full list.
     let shown = false;
@@ -527,8 +599,11 @@ async function search(query, push = true) {
       render();
       empty.hidden = page.final === false || page.results.length > 0;
       if (page.final === false) {
-        setStatus(`${counted(page.results)}${fixed} so far. Still reading web pages…`);
+        setStatus("");
+        showProgress(page.results);
+        list.append(...skeletons().slice(0, 2)); // more is coming: grey rows at the end say so
       } else {
+        showProgress(null);
         list.removeAttribute("aria-busy");
         setStatus(page.results.length ? `${counted(page.results)}${fixed}, best match first.` : `Nothing found${fixed}.`);
         showNote(page.sources);
@@ -539,6 +614,7 @@ async function search(query, push = true) {
   } catch (error) {
     if (mine !== searches) return;
     clearTimeout(slow);
+    showProgress(null);
     if (!current.length) list.replaceChildren(); // keep the first results if only the full list failed
     const offline = error instanceof TypeError; // fetch throws TypeError when the server can't be reached
     setStatus(offline
