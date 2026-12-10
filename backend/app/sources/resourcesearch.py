@@ -11,6 +11,9 @@ every search, whatever the topic:
      Goodreads, Barnes & Noble, Bookshop).
   3. One web search limited to course sites ("<subject> online course" on
      Udemy, Coursera, Skillshare, Domestika, edX, Class Central, ...).
+  4. One web search for the query as typed, the way a person would search:
+     its guides and posts are article candidates. Forums, social sites,
+     YouTube, shops and home pages are left out.
 
 A long subject finds little on its own ("male hair dresser"), so when a step
 finds fewer than ENOUGH it tries again with the last two words ("hair
@@ -27,10 +30,11 @@ import logging
 import re
 
 from app.cache import cached_fetch
-from app.resources import classify
+from app.resources import classify, page_as_article
 from app.sources.base import RawMention, Tier
 from app.sources.text import query_words
-from app.sources.websearch import WebSearchSource, _page_title
+from app.sources.websearch import (NO_DOWNLOAD_HOSTS, SKIP_HOSTS, SOCIAL_HOSTS, VOTED_HOSTS, WebSearchSource,
+                                   _host, _matches, _page_title)
 from app.topics import Topic
 
 log = logging.getLogger(__name__)
@@ -39,6 +43,7 @@ OPEN_LIBRARY_URL = "https://openlibrary.org/search.json"
 OPEN_LIBRARY_TIMEOUT_S = 3.0
 MAX_BOOKS = 6
 MAX_SHOP_RESULTS = 8
+NOT_ARTICLES = SKIP_HOSTS + VOTED_HOSTS + SOCIAL_HOSTS + NO_DOWNLOAD_HOSTS
 TITLE_MATCH = 0.6  # share of the subject's words a book title must have
 ENOUGH = 3  # fewer than this from one step: try again with the shorter subject
 SNIPPET_CHARS = 500
@@ -96,7 +101,8 @@ class ResourceSearchSource(WebSearchSource):
         jobs = [self._until_enough(self._open_library, subjects)]
         if self.provider is not None:
             jobs += [self._until_enough(lambda s: self._shops(f"{s} book", BOOK_SHOPS), subjects),
-                     self._until_enough(lambda s: self._shops(f"{s} online course", COURSE_SITES), subjects)]
+                     self._until_enough(lambda s: self._shops(f"{s} online course", COURSE_SITES), subjects),
+                     self._articles(query)]
         batches = await asyncio.gather(*jobs, return_exceptions=True)
         mentions, seen = [], set()
         for batch in batches:
@@ -107,7 +113,7 @@ class ResourceSearchSource(WebSearchSource):
                 if m.video_id not in seen:
                     seen.add(m.video_id)
                     mentions.append(m)
-        log.info("resourcesearch: %d books and courses for %r", len(mentions), subjects)
+        log.info("resourcesearch: %d books, courses and articles for %r", len(mentions), subjects)
         return mentions
 
     @staticmethod
@@ -160,5 +166,20 @@ class ResourceSearchSource(WebSearchSource):
                 video_id=found.id, source=self.name, site="web search", tier=Tier.SEARCH, url=r["url"],
                 text_snippet=f"[{r['title']}] {r['snippet']}"[:SNIPPET_CHARS],
                 title=shop_title(r["title"]) or found.title,
+            ))
+        return out
+
+    async def _articles(self, query: str) -> list[RawMention]:
+        out = []
+        for r in await self._search_web(query.strip(), max_results=MAX_SHOP_RESULTS + 2):
+            if _matches(_host(r["url"]), NOT_ARTICLES):
+                continue
+            found = page_as_article(r["url"], loose=True)
+            if found is None or found.kind != "article":
+                continue
+            out.append(RawMention(
+                video_id=found.id, source=self.name, site="web search", tier=Tier.SEARCH, url=r["url"],
+                text_snippet=f"[{r['title']}] {r['snippet']}"[:SNIPPET_CHARS],
+                title=_page_title(r["title"]) or found.title,
             ))
         return out

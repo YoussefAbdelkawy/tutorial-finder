@@ -38,7 +38,13 @@ def test_books_and_courses_come_from_the_library_and_the_shops():
                 {"key": "/works/OL3W", "title": "Beach Holidays"},  # doesn't name the subject
             ]})
         body = json.loads(request.content)
-        asked.append((body["query"], tuple(body["include_domains"])))
+        asked.append((body["query"], tuple(body.get("include_domains", ()))))
+        if body["query"] == "how to make sand art":  # the query as typed: guides and posts
+            return httpx.Response(200, json={"results": [
+                {"url": "https://www.artsy-crafts.com/projects/how-to-make-sand-art", "title": "How to Make Sand Art | Artsy", "content": "steps"},
+                {"url": "https://www.reddit.com/r/crafts/comments/1/sand_art/", "title": "Sand art?", "content": ""},  # a forum
+                {"url": "https://www.artsy-crafts.com/", "title": "Artsy", "content": ""},  # a home page
+            ]})
         if body["query"] == "sand art book":
             return httpx.Response(200, json={"results": [
                 {"url": "https://www.amazon.com/dp/B0BXYZ1234", "title": "Amazon.com: Sand Art For Beginners eBook : Jordan, Barry: Kindle Store", "content": "a starter guide"},
@@ -51,10 +57,12 @@ def test_books_and_courses_come_from_the_library_and_the_shops():
     mentions = run(Settings(tavily_api_key="k"), handler)
     by_id = {m.video_id: m for m in mentions}
     assert set(by_id) == {"book:openlibrary.org/works/OL1W", "book:openlibrary.org/works/OL2W",
-                          "book:amazon.com/dp/B0BXYZ1234", "course:domestika.org/courses/1234-sand-painting"}
+                          "book:amazon.com/dp/B0BXYZ1234", "course:domestika.org/courses/1234-sand-painting",
+                          "article:artsy-crafts.com/projects/how-to-make-sand-art"}
+    assert by_id["article:artsy-crafts.com/projects/how-to-make-sand-art"].title == "How to Make Sand Art"
     assert by_id["book:amazon.com/dp/B0BXYZ1234"].title == "Sand Art For Beginners"
     assert all(m.tier == 4 for m in mentions)  # candidates, not recommendations
-    assert {q for q, _ in asked} == {"sand art book", "sand art online course"}
+    assert {q for q, _ in asked} == {"sand art book", "sand art online course", "how to make sand art"}
 
 
 def test_without_a_web_search_key_the_library_still_answers_and_errors_are_skipped():
@@ -97,4 +105,4 @@ def test_a_short_subject_is_searched_once():
         return httpx.Response(200, json={"results": []})
 
     run(Settings(tavily_api_key="k"), handler)
-    assert sorted(asked) == ["api.tavily.com", "api.tavily.com", "openlibrary.org"]
+    assert sorted(asked) == ["api.tavily.com"] * 3 + ["openlibrary.org"]  # books, courses, articles

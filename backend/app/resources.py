@@ -110,11 +110,13 @@ def classify(url: str) -> Resource | None:
     return Resource(id=f"{kind}:{canonical}", kind=kind, url="https://" + canonical, title=title)
 
 
-def page_as_article(url: str) -> Resource | None:
+def page_as_article(url: str, loose: bool = False) -> Resource | None:
     """A web search result as an article: a single post or guide, not a home page, a section or a shop.
 
     classify() only knows articles on blog sites; a search result for "how to become a hairdresser"
     is mostly career guides on other sites, which name the post in the address: /how-to-become-a-barber.
+    loose: the page was found by searching for the subject itself, so any page below the home page
+    counts (/careers/hairdresser.html), not only an address that reads like a post's name.
     """
     found = classify(url)
     if found is not None:
@@ -130,7 +132,9 @@ def page_as_article(url: str) -> Resource | None:
         return Resource(f"article:{host}/wiki/{segs[1]}", "article", f"https://{host}/wiki/{segs[1]}",
                         unquote(segs[1]).replace("_", " "))
     slug = re.sub(r"\.(?:html?|php|aspx?)$", "", segs[-1], flags=re.I)
-    if slug.lower() in _ARTICLE_SECTIONS or len(slug) < 8 or not re.search(r"[a-z]{2,}[-_][a-z]{2,}", slug, re.I):
+    if slug.lower() in _ARTICLE_SECTIONS or len(slug) < (4 if loose else 8):
+        return None
+    if not loose and not re.search(r"[a-z]{2,}[-_][a-z]{2,}", slug, re.I):
         return None
     path = f"{host}/{'/'.join(segs)}"
     return Resource(f"article:{path.lower()}", "article", "https://" + path, _slug_title(slug))
