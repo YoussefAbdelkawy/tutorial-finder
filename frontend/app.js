@@ -251,7 +251,10 @@ function card(result) {
     li.append(point.text);
     bullets.append(li);
   }
-  if (bullets.childElementCount) body.append(heading("What's in it"), bullets);
+  // Say what the bullets are: the video's own chapters, or what you'll learn or see in it.
+  const chapters = (result.summary || []).some((p) => p.at != null) && type === "video";
+  const covers = chapters ? "Chapters you can jump to" : type === "video" ? "What you'll learn in this video" : "What it covers";
+  if (bullets.childElementCount) body.append(heading(covers), bullets);
   // Everything else people said, complaints included.
   const others = [...rest.map((q) => ({ ...q, tone: "for" })), ...(result.more_quotes || [])];
   if (others.length) {
@@ -265,7 +268,7 @@ function card(result) {
   if (!body.childElementCount) more.remove();
   else {
     const comments = others.length ? `${others.length} more comment${others.length === 1 ? "" : "s"}` : "";
-    more.querySelector("summary").textContent = bullets.childElementCount ? (comments ? `Summary and ${comments}` : "Summary") : comments;
+    more.querySelector("summary").textContent = bullets.childElementCount ? (comments ? `What you'll learn and ${comments}` : "What you'll learn") : comments;
   }
   return node;
 }
@@ -438,7 +441,9 @@ async function search(query, push = true) {
         kind = "";
         videoBox.querySelectorAll("input").forEach((box) => { box.checked = false; });
       }
-      showFilters(current);
+      // Filters and their level counts appear once, from the full list, so the numbers never jump.
+      if (page.final === false) panel.hidden = true;
+      else showFilters(current);
       render();
       empty.hidden = page.final === false || page.results.length > 0;
       if (page.final === false) {

@@ -122,9 +122,11 @@ def _card(row: SearchResult, video: Video | None) -> dict:
     published = _aware(video.published_at) if video else None
     start = f"?t={row.jump_to_s}" if row.jump_to_s and kind_of(row.video_id) == "video" else ""  # youtu.be/ID?t=90
     url = resource_url(row.video_id) if is_resource_id(row.video_id) else watch_url(row.video_id) + start
-    level = (video.level if video else None) or "unclear"
-    # A level an earlier search found stays on the video (see the save below); it was stated there.
-    level_basis = (row.details or {}).get("level_basis") or ("stated" if level != "unclear" else None)
+    details = row.details or {}
+    # This search's level (guesses live only here), else one an earlier search found stated (saved below).
+    found = details.get("level") if details.get("level") != "unclear" else None
+    level = found or (video.level if video else None) or "unclear"
+    level_basis = details.get("level_basis") if found else ("stated" if level != "unclear" else None)
     return {
         "rank": row.rank,
         "video_id": row.video_id,
@@ -152,8 +154,10 @@ def _card(row: SearchResult, video: Video | None) -> dict:
         "quotes": row.quotes,
         "warnings": row.warnings,
         "jump_to_s": row.jump_to_s,
+        "level_reason": details.get("level_reason") if found else None,  # 'The title says "for beginners"': why it has this level
         "level_basis": level_basis,  # "stated" (title, description, people) or "guessed"
         "viewers": (row.details or {}).get("viewers"),  # {"for", "against", "read"}: the comment sample behind "why"
+        "problems": details.get("problems", []),  # what the people who had problems said, both sides shown
         "more_quotes": (row.details or {}).get("more_quotes", []),  # each with "tone": for / against
     }
 
@@ -283,11 +287,7 @@ async def find_videos(
         relevance[item_id] = 0.0
     lap("comments_and_captions")
 
-    # Where nothing states a level, the model's guess from the title and summary (levels.py rule 2).
-    model = get_embedder() if embedder is True else embedder
-    level_texts = {i: ". ".join([videos[i].title or ""] + [b.get("text", "") for b in (videos[i].summary or [])])
-                   for i in ids if videos[i].title and relevance.get(i, 0) > 0 and not mixed_title(videos[i].title)}
-    guessed = await asyncio.to_thread(guess_levels, level_texts, model) if model is not None else {}
+    guessed = await _guess_levels(videos, ids, relevance, embedder)
 
     ranked = rank(
         relevance,
@@ -329,6 +329,17 @@ async def find_videos(
     return page
 
 
+async def _guess_levels(videos: dict[str, Video], ids: list[str], relevance: dict[str, float],
+                        embedder: Embedder | None | bool) -> dict[str, str]:
+    """Where nothing states a level, the model's guess from the title and summary (levels.py rule 2)."""
+    model = await asyncio.to_thread(get_embedder) if embedder is True else embedder
+    if model is None:
+        return {}
+    texts = {i: ". ".join([videos[i].title or ""] + [b.get("text", "") for b in (videos[i].summary or [])])
+             for i in ids if videos[i].title and relevance.get(i, 0) > 0 and not mixed_title(videos[i].title)}
+    return await asyncio.to_thread(guess_levels, texts, model)
+
+
 async def _send_preview(
     on_preview: Callable[[ResultsPage], Awaitable[None]],
     session: Session,
@@ -368,6 +379,8 @@ async def _send_preview(
         lecture_ids = {i for i in ids if from_lecture_list(urls.get(i, []))}
         relevance = apply_quality(query_fixed, apply_build_intent(query_fixed, dict(zip(ids, scores)), meta), meta,
                                   lecture_ids)
+        # The same level guesses as the full list, so the levels don't jump from 0 to their counts later.
+        guessed = await _guess_levels(videos, ids, relevance, embedder)
         ranked = rank(
             relevance,
             [MentionIn(video_id=m.video_id, source=m.source, site=m.site, tier=m.tier, url=m.url,
@@ -379,6 +392,7 @@ async def _send_preview(
              for i, v in videos.items()},
             changes_fast=_changes_fast(topic.name),
             asked=asked_level(query_fixed),
+            guessed_levels=guessed,
         )[:MAX_RESULTS]
         cards = []
         for position, r in enumerate(ranked, start=1):
@@ -387,10 +401,11 @@ async def _send_preview(
                 continue
             row = SearchResult(video_id=r.video_id, rank=position, score=r.score, relevance=r.relevance,
                                trust=r.trust, recommenders=r.recommenders, sites=r.sites, why=r.why, quotes=r.quotes,
-                               warnings=r.warnings, jump_to_s=r.jump_to_s if kind_of(r.video_id) == "video" else None)
+                               warnings=r.warnings, jump_to_s=r.jump_to_s if kind_of(r.video_id) == "video" else None,
+                               details=r.details)
             card = _card(row, video)
-            if video.level is None or r.level != "unclear":
-                card["level"] = r.level
+            if r.level != "unclear" or video.level is None:
+                card["level"] = r.level  # stated or guessed, as the full list decides it
             cards.append(card)
         page = ResultsPage(0, query, query_fixed, topic.name, False, cards, [], final=False,
                            asked_level=asked_level(query_fixed),
