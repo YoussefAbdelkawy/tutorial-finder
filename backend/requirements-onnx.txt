@@ -2,5 +2,5 @@
 # Used on the public site (Vercel), where PyTorch is too big. Same model, same scores.
 # Install with:  python -m pip install -r requirements-onnx.txt
 onnxruntime==1.32.0
-tokenizers==0.23.3
+tokenizers>=0.21,<0.23  # the range transformers (sentence-transformers) accepts, so both files install together
 numpy==2.5.5
