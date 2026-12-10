@@ -139,3 +139,12 @@ def test_shop_titles_are_cleaned_before_they_are_matched():
         "Lord of Mysteries, Vol. 1: The Clown"
     assert _same_title("Lord of the Mysteries Volume 1: Clown by Ai Qianshui de Wuzei", "Lord of the Mysteries")
     assert not _same_title("The Men's Hair Book: A Male's Guide To Hair Care", "The Men's Hair Book")
+
+
+def test_catalogues_are_asked_for_the_main_title_without_volume_words():
+    from app.book_info import search_title
+
+    assert search_title("Lord of Mysteries, Vol. 1: The Clown, Part I by Someone") == "Lord of Mysteries"
+    assert search_title("Lord of Mysteries: Book1 -") == "Lord of Mysteries"
+    assert search_title("Python Crash Course, 3rd Edition") == "Python Crash Course"
+    assert search_title("The Men's Hair Book: A Male's Guide") == "The Men's Hair Book"

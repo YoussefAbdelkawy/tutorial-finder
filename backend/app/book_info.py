@@ -43,7 +43,7 @@ TOTAL_TIMEOUT_S = 6.0  # runs alongside the comments step (8 s or more), so this
 CALL_TIMEOUT_S = 3.5
 CACHE_TTL_S = 30 * 24 * 3600
 MAX_BOOKS = 15
-TITLE_MATCH = 0.6  # share of our title's words the found book's title must have
+TITLE_MATCH = 0.6  # share of our title's words the found book's title must have more than
 BLURB_SENTENCES = 2
 BLURB_CHARS = 220
 INFO_VERSION = 3  # bump to look every book up again (version 1 could take a same-named book's details)
@@ -89,7 +89,7 @@ _TITLE_EXTRAS = [
     re.compile(r"[\s:,\-–—]+$"),  # a dangling "Book1 -"
 ]
 # Words that say which volume, not which book: left out when comparing titles.
-_VOLUME_WORDS = re.compile(r"^(?:vol|volume|book\d*|part|edition|ed|\d+|[ivx]+)$", re.I)
+_VOLUME_WORDS = re.compile(r"^(?:vol|volume|book\d+|part|edition|ed|\d+(?:st|nd|rd|th)?|[ivx]+)$", re.I)
 
 
 def clean_title(title: str) -> str:
@@ -99,11 +99,20 @@ def clean_title(title: str) -> str:
     return title.strip() or title
 
 
+def search_title(title: str) -> str:
+    """What to ask a catalogue for: the main title without volume words, since catalogue search wants
+    every word to match: "Lord of Mysteries, Vol. 1: The Clown" -> "Lord of Mysteries"."""
+    main = clean_title(title).split(":")[0]
+    main = re.split(r",?\s+(?:vol\.?|volume|book\s*\d+|part)\b", main, maxsplit=1, flags=re.I)[0]
+    words = [w for w in re.findall(r"[^\s,]+", main) if not _VOLUME_WORDS.match(w.strip(".").lower())]
+    return " ".join(words) or clean_title(title)
+
+
 def _same_title(ours: str, theirs: str) -> bool:
     """Most of our title's words, subtitle included, are in theirs: "The Men's Hair Book: A Male's Guide To
     Hair Care" is not the 1974 "The Men's Hair Book", though the main titles match."""
-    wanted = {w for w in query_words(clean_title(ours)) if not _VOLUME_WORDS.match(w)}
-    return bool(wanted) and len(wanted & query_words(theirs)) >= TITLE_MATCH * len(wanted)
+    wanted = {w for w in query_words(clean_title(ours)) if not _VOLUME_WORDS.match(w.strip("."))}
+    return bool(wanted) and len(wanted & query_words(theirs)) > TITLE_MATCH * len(wanted)
 
 
 def _google_info(item: dict) -> dict:
@@ -146,7 +155,7 @@ class BookInfo:
     async def look_up(self, item_id: str, title: str) -> dict | None:
         """What we can find about one book, or None."""
         isbn = _ASIN_ISBN.match(item_id)
-        query = f"isbn:{isbn.group(1)}" if isbn else f'intitle:"{clean_title(title).split(":")[0].strip()}"'
+        query = f"isbn:{isbn.group(1)}" if isbn else f'intitle:"{search_title(title)}"'
         found = None
         try:
             data = await self._get("googlebooks", GOOGLE_BOOKS_URL,
@@ -171,7 +180,7 @@ class BookInfo:
 
     async def _open_library(self, item_id: str, title: str, isbn: str | None = None) -> dict | None:
         work = _OL_WORK.match(item_id)
-        q = f"key:{work.group(1)}" if work else f"isbn:{isbn}" if isbn else clean_title(title)
+        q = f"key:{work.group(1)}" if work else f"isbn:{isbn}" if isbn else search_title(title)
         params = {"q": q, "limit": 3,
                   "fields": "key,title,subtitle,author_name,first_publish_year,number_of_pages_median,"
                             "ratings_average,ratings_count,subject,already_read_count,want_to_read_count,cover_i"}
