@@ -71,6 +71,19 @@ LIST_SOURCES = ("awesome_lists", "github_lists")  # their lines are "for" by bei
 MIN_AGREE = 10  # likes on the "it worked" comments worth mentioning on the card
 AGREE_BOOST = 4  # a viewer's weight grows by log10(likes + 1) / AGREE_BOOST, so 10k likes count twice
 MIN_VIEWER_WARNINGS = 2  # one unhappy commenter isn't a warning; two or more are shown
+# A viewer comment becomes a red warning only when it says the video is wrong or doesn't work. "A bit
+# confusing", "too fast" or a joke about the plot still count as problems (and show as the main complaint),
+# but they are opinions, not a reason to warn people off the video.
+SERIOUS_COMPLAINT = re.compile(
+    r"\b(didn'?t work|did not work|doesn'?t work|not working|(?:it|this|mine|recipe|bread|dough|loaf|method) failed|"
+    r"failed for me|came out (?:bad|terrible|dry|burnt|flat|wrong)|turned out (?:bad|terrible|dry|burnt|flat)|"
+    r"(?:missing|skipped) (?:a )?steps?|clickbait|waste of time|outdated|wrong|incorrect|misleading|"
+    r"(?:is|are) (?:a )?scam|don'?t (?:buy|follow|watch))", re.IGNORECASE)
+
+
+def is_serious(text: str) -> bool:
+    """Says the video is wrong, outdated or didn't work (not just hard to follow)."""
+    return bool(SERIOUS_COMPLAINT.search(text or ""))
 MAX_PER_SOURCE = 2  # places per channel and per recommending site, before the rest get a turn
 VIEWER_SITE = "YouTube comments"  # app/comments.SITE: every video has its own, so it isn't one source
 _VOTE_STRENGTH = {"against": 2, "for": 1, "none": 0}  # a person's strongest vote wins
@@ -328,8 +341,9 @@ def rank(
         fans = [m for m in people.values() if m.vote != "against" and Tier(m.tier).recommends]
         critics = [m for m in people.values() if m.vote == "against" and Tier(m.tier).recommends]
         viewer_critics = [m for m in critics if m.tier == Tier.VIEWER]
-        if len(viewer_critics) < MIN_VIEWER_WARNINGS:
-            critics = [m for m in critics if m.tier != Tier.VIEWER]  # one unhappy viewer isn't a warning...
+        serious = [m for m in viewer_critics if is_serious(m.text)]
+        # one unhappy viewer isn't a warning, and neither is "a bit confusing"...
+        critics = [m for m in critics if m.tier != Tier.VIEWER] + (serious if len(serious) >= MIN_VIEWER_WARNINGS else [])
         site_counts: dict[str, int] = defaultdict(int)
         for m in fans:
             site_counts[m.site] += 1
