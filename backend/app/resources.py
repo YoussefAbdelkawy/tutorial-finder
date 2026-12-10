@@ -264,6 +264,8 @@ def _course(host: str, segs: list[str]):
         segs = segs[1:]
     if len(segs) < length or segs[0] not in firsts:
         return None
+    if segs[1] in ("area", "category", "categories", "topic", "topics", "browse", "search", "free"):
+        return None  # a list of courses (domestika.org/courses/area/104-watercolor), not one course
     if host == "edx.org" and segs[0] == "learn" and len(segs) >= 3:
         length = 3  # edx.org/learn/<subject>/<course>
     if host == "ocw.mit.edu" and len(segs) >= 3 and not re.search(r"\d", segs[1]):

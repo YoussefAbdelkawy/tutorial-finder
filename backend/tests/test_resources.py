@@ -117,3 +117,11 @@ def test_link_words_that_are_part_of_a_sentence_give_way_to_the_name_in_the_url(
             '<a href="https://www.coursera.org/learn/guitar">Introduction to Guitar</a> '
             '<a href="https://www.udemy.com/course/x1">check out this course</a>')
     assert [r.title for r in find_resources(text)] == ["Beginner guide buying guitar", "Introduction to Guitar", "check out this course"]
+
+
+def test_a_course_category_page_is_not_a_course():
+    from app.resources import classify
+
+    assert classify("https://www.domestika.org/en/courses/area/104-watercolor-painting") is None
+    found = classify("https://www.domestika.org/en/courses/5329-mastering-watercolor-skies")
+    assert found is not None and found.kind == "course"
