@@ -1,0 +1,28 @@
+# Used by Vercel to deploy the site. Local development keeps using backend/requirements*.txt.
+[project]
+name = "tutorial-finder"
+version = "0.1.0"
+requires-python = ">=3.12,<3.13"
+# backend/requirements.txt plus the PyTorch-free relevance model (backend/requirements-onnx.txt).
+dependencies = [
+    "fastapi==0.115.6",
+    "uvicorn[standard]==0.34.0",
+    "pydantic-settings==2.7.1",
+    "sqlalchemy==2.0.36",
+    "alembic==1.14.0",
+    "psycopg[binary]==3.2.3",
+    "pyyaml==6.0.2",
+    "httpx==0.28.1",
+    "symspellpy==6.9.0",
+    "youtube-transcript-api==1.2.6",
+    "onnxruntime==1.32.0",
+    "tokenizers>=0.21,<0.23",
+    "numpy==2.5.5",
+]
+
+[tool.vercel]
+entrypoint = "index:app"
+
+[tool.vercel.scripts]
+# Downloads the relevance model into the bundle and brings the database tables up to date.
+build = "python backend/vercel_build.py"
