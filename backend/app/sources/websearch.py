@@ -277,7 +277,9 @@ class WebSearchSource(Source):
             url = TAVILY_URL
         else:
             sites = "site:youtube.com" if youtube_only else " OR ".join(f"site:{h}" for h in only or ())
-            request = {"q": f"{q} {sites}".strip(), "num": max_results}
+            # Serper answers 400 Bad Request unless num is a multiple of 10, so ask for the next one up
+            # and keep max_results below.
+            request = {"q": f"{q} {sites}".strip(), "num": -(-max_results // 10) * 10}
             headers = {"X-API-KEY": self.settings.serper_api_key}
             url = SERPER_URL
 
@@ -291,7 +293,7 @@ class WebSearchSource(Source):
             return [{"url": r.get("url", ""), "title": r.get("title", ""), "snippet": r.get("content", ""),
                      "raw": (r.get("raw_content") or "")[:MAX_PAGE_BYTES]} for r in data.get("results", [])]
         return [{"url": r.get("link", ""), "title": r.get("title", ""), "snippet": r.get("snippet", "")}
-                for r in data.get("organic", [])]
+                for r in data.get("organic", [])][:max_results]
 
     async def _download_all(self, urls: list[str]) -> dict[str, str]:
         """Download pages in parallel and keep those that finish within PAGES_TOTAL_S; the rest are skipped."""

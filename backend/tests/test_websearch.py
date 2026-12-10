@@ -440,3 +440,24 @@ def test_course_titles_lose_page_clutter():
     assert _page_title("Online Course: Python 3 Decorators from Pluralsight | Class Central") == \
         "Python 3 Decorators from Pluralsight"
     assert _page_title('"Chord Chemistry"') == "Chord Chemistry"
+
+
+def test_serper_is_asked_for_a_multiple_of_ten_results():
+    """Serper rejects num=15 or num=8 with 400 Bad Request; the extra results are dropped here."""
+    sent = []
+
+    def handler(request):
+        body = json.loads(request.content)
+        sent.append(body["num"])
+        organic = [{"link": f"https://youtu.be/{i:011d}", "title": "t", "snippet": "s"} for i in range(body["num"])]
+        return httpx.Response(200, json={"organic": organic})
+
+    async def go():
+        async with httpx.AsyncClient(transport=httpx.MockTransport(handler)) as client:
+            source = WebSearchSource(client, SERPER)
+            return [await source._search_web("q", youtube_only=True, max_results=15),
+                    await source._search_web("q", max_results=8, only=("oreilly.com",))]
+
+    fifteen, eight = asyncio.run(go())
+    assert sent == [20, 10]
+    assert len(fifteen) == 15 and len(eight) == 8
