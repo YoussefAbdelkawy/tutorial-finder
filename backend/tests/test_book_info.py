@@ -128,3 +128,14 @@ def test_books_are_looked_up_best_first_and_only_those_in_the_order():
 
     asyncio.run(run())
     assert asked and all("Parchment" not in (q or "") for q in asked)
+
+
+def test_shop_titles_are_cleaned_before_they_are_matched():
+    from app.book_info import _same_title, clean_title
+
+    assert clean_title("Lord of Mysteries (5 book series)") == "Lord of Mysteries"
+    assert clean_title("Lord of Mysteries: Book1 -") == "Lord of Mysteries: Book1"
+    assert clean_title("Lord of Mysteries, Vol. 1: The Clown by Cuttlefish That Loves Diving") == \
+        "Lord of Mysteries, Vol. 1: The Clown"
+    assert _same_title("Lord of the Mysteries Volume 1: Clown by Ai Qianshui de Wuzei", "Lord of the Mysteries")
+    assert not _same_title("The Men's Hair Book: A Male's Guide To Hair Care", "The Men's Hair Book")

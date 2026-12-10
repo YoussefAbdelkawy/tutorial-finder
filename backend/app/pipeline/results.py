@@ -33,7 +33,7 @@ from app.repo_language import wrong_language_repos
 from app.levels import asked_level, guess_levels, mixed_title
 from app.models import Mention, MentionScore, Search, SearchMention, SearchResult, Video
 from app.pipeline.search import normalise, run_search
-from app.book_info import add_book_info
+from app.book_info import add_book_info, apply_info as apply_book_info
 from app.channel_about import channel_about
 from app.comments import viewer_mentions
 from app.quality import apply_quality, from_lecture_list
@@ -328,6 +328,15 @@ async def find_videos(
         if not r.jump_to_s and r.video_id in moments:
             r.jump_to_s = moments[r.video_id]  # nobody linked a time: the moment found in the captions
     lap("scoring")
+
+    # The same book from two shops is one card: if only the copy that was merged away got its details
+    # (author, rating, blurb), the card shows them anyway.
+    for r in ranked:
+        kept = videos.get(r.video_id)
+        if kept is not None and not kept.info and kind_of(r.video_id) == "book":
+            donor = next((videos[i] for i in r.merged_ids if i in videos and videos[i].info), None)
+            if donor is not None:
+                apply_book_info(kept, donor.info)
 
     session.execute(delete(SearchResult).where(SearchResult.search_id == search.id))
     for position, r in enumerate(ranked, start=1):

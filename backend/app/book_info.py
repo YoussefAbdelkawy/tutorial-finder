@@ -81,11 +81,28 @@ def blurb(description: str | None) -> list[str]:
     return out
 
 
+# Shop and Goodreads titles carry extras that no catalogue has in the title itself.
+_TITLE_EXTRAS = [
+    re.compile(r"\s*(?:\.\.\.|…)\s*$"),  # a shop's cut-off title
+    re.compile(r"\s*[(\[][^)\]]*[)\]]"),  # "(5 book series)", "[Paperback]", "(Lord of Mysteries, #1)"
+    re.compile(r"\s+by\s+[^:]+$", re.I),  # "... by Cuttlefish That Loves Diving"
+    re.compile(r"[\s:,\-–—]+$"),  # a dangling "Book1 -"
+]
+# Words that say which volume, not which book: left out when comparing titles.
+_VOLUME_WORDS = re.compile(r"^(?:vol|volume|book\d*|part|edition|ed|\d+|[ivx]+)$", re.I)
+
+
+def clean_title(title: str) -> str:
+    """The title as a catalogue would have it: "Lord of Mysteries (5 book series)" -> "Lord of Mysteries"."""
+    for extra in _TITLE_EXTRAS:
+        title = extra.sub("", title)
+    return title.strip() or title
+
+
 def _same_title(ours: str, theirs: str) -> bool:
     """Most of our title's words, subtitle included, are in theirs: "The Men's Hair Book: A Male's Guide To
     Hair Care" is not the 1974 "The Men's Hair Book", though the main titles match."""
-    ours = re.sub(r"\s*(?:\.\.\.|…)\s*$", "", ours)  # a shop's cut-off title
-    wanted = query_words(ours)
+    wanted = {w for w in query_words(clean_title(ours)) if not _VOLUME_WORDS.match(w)}
     return bool(wanted) and len(wanted & query_words(theirs)) >= TITLE_MATCH * len(wanted)
 
 
@@ -129,7 +146,7 @@ class BookInfo:
     async def look_up(self, item_id: str, title: str) -> dict | None:
         """What we can find about one book, or None."""
         isbn = _ASIN_ISBN.match(item_id)
-        query = f"isbn:{isbn.group(1)}" if isbn else f'intitle:"{title.split(":")[0].strip()}"'
+        query = f"isbn:{isbn.group(1)}" if isbn else f'intitle:"{clean_title(title).split(":")[0].strip()}"'
         found = None
         try:
             data = await self._get("googlebooks", GOOGLE_BOOKS_URL,
@@ -154,7 +171,7 @@ class BookInfo:
 
     async def _open_library(self, item_id: str, title: str, isbn: str | None = None) -> dict | None:
         work = _OL_WORK.match(item_id)
-        q = f"key:{work.group(1)}" if work else f"isbn:{isbn}" if isbn else re.sub(r"\s*(?:\.\.\.|…)$", "", title)
+        q = f"key:{work.group(1)}" if work else f"isbn:{isbn}" if isbn else clean_title(title)
         params = {"q": q, "limit": 3,
                   "fields": "key,title,subtitle,author_name,first_publish_year,number_of_pages_median,"
                             "ratings_average,ratings_count,subject,already_read_count,want_to_read_count,cover_i"}
@@ -193,7 +210,7 @@ class BookInfo:
         return None
 
 
-def _apply(row: Video, info: dict) -> None:
+def apply_info(row: Video, info: dict) -> None:
     ours = row.info is not None  # these fields came from an older lookup: replace them
     row.info = {**info, "v": INFO_VERSION}
     if info.get("authors") and (ours or not row.channel):
@@ -224,6 +241,6 @@ async def add_book_info(session: Session | None, client: httpx.AsyncClient, rows
     filled = 0
     for task in done:
         if task.exception() is None and (info := task.result()):
-            _apply(tasks[task], info)
+            apply_info(tasks[task], info)
             filled += 1
     return filled
