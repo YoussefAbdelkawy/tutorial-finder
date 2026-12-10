@@ -251,6 +251,17 @@ async def viewer_mentions(
     return mentions
 
 
+# comment id -> the model's vote, for this server's lifetime (cleared when it grows too big).
+_judged: dict[str, str] = {}
+_JUDGED_MAX = 200_000
+
+
+def _remember(comment_id: str, vote: str) -> None:
+    if len(_judged) >= _JUDGED_MAX:
+        _judged.clear()
+    _judged[comment_id] = vote
+
+
 class _Unfinished(Exception):
     """The model ran out of time: use these votes, but don't save them."""
 
@@ -282,12 +293,17 @@ async def _model_votes(session: Session | None, pages: dict[str, list[dict]], em
 
     async def run() -> dict:
         deadline = time.monotonic() + MODEL_BUDGET_S
-        votes, finished = await asyncio.to_thread(comment_model.classify_until, [t for *_, t in found],
+        # Comments judged earlier (e.g. while web search was still running) aren't judged again.
+        todo = [(v, c, t) for v, c, t in found if c not in _judged]
+        votes, finished = await asyncio.to_thread(comment_model.classify_until, [t for *_, t in todo],
                                                   embedder, deadline)
+        for (_, cid, _), vote in zip(todo, votes):
+            if finished or vote != "none":  # an unfinished "none" may just be not reached yet
+                _remember(cid, vote)
         out: dict[str, dict[str, str]] = {}
-        for (video_id, cid, _), vote in zip(found, votes):
-            if vote != "none":
-                out.setdefault(video_id, {})[cid] = vote
+        for video_id, cid, _ in found:
+            if _judged.get(cid, "none") != "none":
+                out.setdefault(video_id, {})[cid] = _judged[cid]
         if not finished:
             raise _Unfinished(out)
         return {"votes": out}

@@ -104,3 +104,31 @@ def test_examples_are_encoded_once_per_model(monkeypatch):
     classify(["it helped"], model)
     classify(["it helped"], model)
     assert FakeModel.calls == 3  # examples once, then each call
+
+
+def test_comments_judged_once_are_not_judged_again(monkeypatch):
+    """The first results judge their best matches' comments; the full list then reuses those votes."""
+    from app import comments
+
+    monkeypatch.setattr(comments, "_judged", {})
+    judged: list[str] = []
+    real = comment_model.classify_until
+
+    def counting(texts, embedder, deadline):
+        judged.extend(texts)
+        return real(texts, embedder, deadline)
+
+    monkeypatch.setattr(comment_model, "classify_until", counting)
+    page = {"items": [thread("x1", "my starter is bubbling after day five, so happy"),
+                      thread("x2", "Hello from Brazil, lovely kitchen you have")]}
+
+    async def go(ids):
+        handler = lambda request: httpx.Response(200, json=page)  # noqa: E731
+        async with httpx.AsyncClient(transport=httpx.MockTransport(handler)) as client:
+            return await viewer_mentions(None, client, "key", ids, embedder=FakeModel())
+
+    first = asyncio.run(go(["aaaaaaaaaaa"]))
+    assert len(judged) == 2
+    again = asyncio.run(go(["aaaaaaaaaaa"]))
+    assert len(judged) == 2  # nothing new to judge
+    assert [(m.author, m.vote) for m in again] == [(m.author, m.vote) for m in first]
