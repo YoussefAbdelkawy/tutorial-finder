@@ -1,0 +1,64 @@
+import asyncio
+import json
+
+import httpx
+
+from app.config import Settings
+from app.sources.resourcesearch import ResourceSearchSource, shop_title, subject_of
+from app.topics import Topic
+
+
+def test_subject_drops_the_how_to_words():
+    assert subject_of("how to make sand art") == "sand art"
+    assert subject_of("learn python for beginners") == "python"
+
+
+def test_shop_titles_lose_the_shop_author_and_isbn():
+    assert shop_title("Sand Art For Beginners: Step-by-Step Guide: Jordan, Barry: 9798376543210: Amazon.com: Books") \
+        == "Sand Art For Beginners: Step-by-Step Guide"
+    assert shop_title("Amazon.com: Sand Art For Beginners eBook : Jordan, Barry: Kindle Store") == "Sand Art For Beginners"
+    assert shop_title("Making Art with Sand and Earth by Gillian Chapman | Goodreads") == "Making Art with Sand and Earth"
+
+
+def run(settings, handler, query="how to make sand art"):
+    async def go():
+        async with httpx.AsyncClient(transport=httpx.MockTransport(handler)) as client:
+            return await ResourceSearchSource(client, settings).search(query, Topic(name="art"))
+    return asyncio.run(go())
+
+
+def test_books_and_courses_come_from_the_library_and_the_shops():
+    asked = []
+
+    def handler(request):
+        if request.url.host == "openlibrary.org":
+            return httpx.Response(200, json={"docs": [
+                {"key": "/works/OL1W", "title": "Sand Art", "author_name": ["Anna Smith"], "first_publish_year": 2001},
+                {"key": "/works/OL2W", "title": "Making Art with Sand and Earth"},
+                {"key": "/works/OL3W", "title": "Beach Holidays"},  # doesn't name the subject
+            ]})
+        body = json.loads(request.content)
+        asked.append((body["query"], tuple(body["include_domains"])))
+        if body["query"] == "sand art book":
+            return httpx.Response(200, json={"results": [
+                {"url": "https://www.amazon.com/dp/B0BXYZ1234", "title": "Amazon.com: Sand Art For Beginners eBook : Jordan, Barry: Kindle Store", "content": "a starter guide"},
+                {"url": "https://www.amazon.com/s?k=sand+art", "title": "Amazon search", "content": ""},  # not one book
+            ]})
+        return httpx.Response(200, json={"results": [
+            {"url": "https://www.domestika.org/en/courses/1234-sand-painting", "title": "Sand Painting | Domestika", "content": "learn"},
+        ]})
+
+    mentions = run(Settings(tavily_api_key="k"), handler)
+    by_id = {m.video_id: m for m in mentions}
+    assert set(by_id) == {"book:openlibrary.org/works/OL1W", "book:openlibrary.org/works/OL2W",
+                          "book:amazon.com/dp/B0BXYZ1234", "course:domestika.org/courses/1234-sand-painting"}
+    assert by_id["book:amazon.com/dp/B0BXYZ1234"].title == "Sand Art For Beginners"
+    assert all(m.tier == 4 for m in mentions)  # candidates, not recommendations
+    assert {q for q, _ in asked} == {"sand art book", "sand art online course"}
+
+
+def test_without_a_web_search_key_the_library_still_answers_and_errors_are_skipped():
+    def handler(request):
+        return httpx.Response(500)
+
+    assert run(Settings(tavily_api_key="", serper_api_key=""), handler) == []
