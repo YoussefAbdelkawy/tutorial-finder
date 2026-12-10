@@ -102,6 +102,8 @@ button { touch-action: manipulation; }
   transition: color .15s ease, border-color .15s ease;
 }
 .try:hover { color: var(--ink); border-color: var(--faint); }
+.recent { margin-top: .6rem; align-items: center; }
+.recent-label { color: var(--muted); font-size: .85rem; }
 
 /* After a search: logo and search box share one sticky bar. */
 .searched .top {

@@ -1,13 +1,16 @@
 # Tutorial Finder
 
-Find the YouTube tutorial that real people actually recommend for what you want to learn.
+Find the tutorials, books, courses and articles that real people actually recommend for what you want to learn.
 
 **Try it live: https://tutorial-finder-black.vercel.app**
 
-Type a question or a skill. The app searches communities where people recommend videos
-(Stack Exchange, Hacker News, forums, curated lists, articles), keeps the videos people
-vouch for, and ranks them by how well they match your question and how many trusted
-people and sites recommend them. Each result says why, and opens on YouTube.
+Type a question or a skill, on any topic. The app searches where people recommend things
+(Stack Exchange, Hacker News, forums, curated lists, articles, Reddit through web search, and
+the comments under YouTube videos), and ranks what it finds by how well it matches your
+question first and how many people vouch for it second. Each card says why: who recommended
+it, how many viewers said it worked against how many had problems, and the main complaint.
+Books show their author, year, reader ratings and how many people have read them.
+The first results appear within a few seconds and the list fills in as the rest arrives.
 
 ## Quick start (Windows, cmd)
 
@@ -140,6 +143,9 @@ docs/              demo queries
 | [dev.to API](https://developers.forem.com/api) | Articles | Public API |
 | [Tavily](https://tavily.com) or [Serper](https://serper.dev) | Web search for articles and Reddit threads | API terms |
 | [YouTube Data API v3](https://developers.google.com/youtube/v3) | Video and playlist details | YouTube API Services Terms |
+| YouTube comments (YouTube Data API v3) | Viewers who say a video worked or didn't | YouTube API Services Terms |
+| [Open Library API](https://openlibrary.org/developers/api) | Book authors, years, descriptions, ratings, reader counts, covers | Public API, data CC0 |
+| [Google Books API](https://developers.google.com/books) (when enabled) | Book ratings and descriptions | Google APIs Terms |
 | [youtube-transcript-api](https://github.com/jdepoix/youtube-transcript-api) | Captions for the start time | MIT |
 | [sentence-transformers](https://www.sbert.net) all-MiniLM-L6-v2 | Relevance | Apache 2.0 |
 | [SymSpell (symspellpy)](https://github.com/mammothb/symspellpy) | Typo fixing | MIT |
