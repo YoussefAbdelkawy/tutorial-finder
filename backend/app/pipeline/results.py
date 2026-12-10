@@ -41,6 +41,7 @@ from app.quality import apply_quality, from_lecture_list
 from app.ranker import MIN_RELEVANCE, MentionIn, VideoIn, rank
 from app.relevance import Embedder, get_embedder, keyword_relevance, score_videos, sense_scores, video_text
 from app.sources.base import RawMention, Source
+from app.sources.resourcesearch import subject_of
 from app.transcripts import find_moments
 from app.votes import classify_vote
 from app.resources import is_resource_id, kind_of, resource_url
@@ -76,19 +77,23 @@ def top_with_every_kind(ranked: list, limit: int = MAX_RESULTS, per_kind: int = 
     return [r for r in ranked if id(r) in keep]
 
 SENSE_VIDEOS = 8  # the best videos whose titles show which sense of the query is meant
-SENSE_MIN = 0.40  # a book or course less like those videos than this is about another sense of the word
+SENSE_MIN = 0.35  # a book or course less like those videos than this is about another sense of the word
+SENSE_ONE_WORD = 0.5  # a one-word subject ("claude") names many things: its books and courses must be clearly on topic
 
 
 def drop_other_senses(relevance: dict[str, float], videos: dict[str, Video], texts: dict[str, str],
-                      embedder: Embedder | None | bool) -> dict[str, float]:
+                      embedder: Embedder | None | bool, query: str = "") -> dict[str, float]:
     """Books and courses about another sense of the query's words get relevance 0.
 
     "how to use claude": the videos are about Claude the AI, a library search also finds "Who was Claude
     Monet?". The book names the word, so it scored as relevant; next to the videos' titles it is not.
-    Seen live: the Monet books scored 0.31 and 0.37 against Claude AI videos, a Claude Code book 0.42.
+    Seen live, against Claude AI videos: Monet books 0.31 to 0.41, Claude books 0.41 to 0.60, Claude
+    courses 0.66 to 0.76; against watercolor videos, watercolor books 0.44 to 0.79. Scores alone overlap,
+    so when the subject is one word, which is where a library search finds other senses, the bar is higher.
     """
-    top = sorted((i for i in relevance if kind_of(i) == "video" and videos.get(i) is not None and videos[i].title
-                  and relevance[i] >= MIN_RELEVANCE), key=lambda i: -relevance[i])[:SENSE_VIDEOS]
+    good = [i for i in relevance if kind_of(i) == "video" and videos.get(i) is not None and videos[i].title
+            and relevance[i] >= MIN_RELEVANCE]
+    top = sorted(good, key=lambda i: -relevance[i])[:SENSE_VIDEOS]
     checked = [i for i in relevance if kind_of(i) in ("book", "course") and relevance[i] > 0 and i in texts]
     try:
         scores = sense_scores([videos[i].title for i in top], [texts[i] for i in checked], embedder)
@@ -97,10 +102,13 @@ def drop_other_senses(relevance: dict[str, float], videos: dict[str, Video], tex
         return relevance
     if scores is None:
         return relevance
+    bar = SENSE_ONE_WORD if len(subject_of(query).split()) == 1 else SENSE_MIN
     out = dict(relevance)
     for i, score in zip(checked, scores):
-        log.info("sense %.2f %s %s", score, "keep" if score >= SENSE_MIN else "drop", (videos[i].title or i)[:80])
-        if score < SENSE_MIN:
+        title = videos[i].title if videos.get(i) is not None else None
+        keep = score >= bar
+        log.info("sense %.2f %s %s", score, "keep" if keep else "drop", (title or i)[:80])
+        if not keep:
             out[i] = 0.0
     return out
 
@@ -329,7 +337,7 @@ async def find_videos(
         urls.setdefault(m.video_id, []).append(m.url or "")
     lecture_ids = {i for i in ids if from_lecture_list(urls.get(i, []))}
     relevance = apply_quality(query_fixed, apply_build_intent(query_fixed, relevance, meta), meta, lecture_ids)
-    relevance = drop_other_senses(relevance, videos, dict(zip(ids, texts)), embedder)
+    relevance = drop_other_senses(relevance, videos, dict(zip(ids, texts)), embedder, query_fixed)
 
     lap("relevance")
 
@@ -469,7 +477,8 @@ async def _send_preview(
         lecture_ids = {i for i in ids if from_lecture_list(urls.get(i, []))}
         relevance = apply_quality(query_fixed, apply_build_intent(query_fixed, dict(zip(ids, scores)), meta), meta,
                                   lecture_ids)
-        relevance = await asyncio.to_thread(drop_other_senses, relevance, videos, dict(zip(ids, texts)), embedder)
+        relevance = await asyncio.to_thread(drop_other_senses, relevance, videos, dict(zip(ids, texts)), embedder,
+                                              query_fixed)
         # The same level guesses as the full list, so the levels don't jump from 0 to their counts later.
         guessed = await _guess_levels(videos, ids, relevance, embedder)
         ranked = rank(
