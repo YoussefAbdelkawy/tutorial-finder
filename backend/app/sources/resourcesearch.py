@@ -61,7 +61,7 @@ def subject_of(query: str) -> str:
 
 # Blank books sold under a subject's name: "Hair Dresser's Notebook", "Hair Dresser Gift Idea Lined Journal".
 _BLANK_BOOK = re.compile(r"\b(note ?books?|journals?|colou?ring|log ?books?|planners?|diary|diaries|sketch ?books?|"
-                         r"composition book|calendars?|gift ideas?|lined|blank|puzzles?|word search|stickers?)\b", re.I)
+                         r"composition book|appointment book|calendars?|gift ideas?|lined|blank|puzzles?|word search|stickers?)\b", re.I)
 
 
 def is_blank_book(title: str | None, query: str = "") -> bool:

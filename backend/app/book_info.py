@@ -38,7 +38,7 @@ log = logging.getLogger(__name__)
 GOOGLE_BOOKS_URL = "https://www.googleapis.com/books/v1/volumes"
 OPEN_LIBRARY_URL = "https://openlibrary.org/search.json"
 OPEN_LIBRARY_WORK_URL = "https://openlibrary.org{key}.json"
-TOTAL_TIMEOUT_S = 4.0
+TOTAL_TIMEOUT_S = 6.0  # runs alongside the comments step (8 s or more), so this costs no extra wait
 CALL_TIMEOUT_S = 3.5
 CACHE_TTL_S = 30 * 24 * 3600
 MAX_BOOKS = 15
@@ -113,9 +113,12 @@ class BookInfo:
 
     async def _get(self, source: str, url: str, params: dict, key: str = "") -> dict:
         async def call() -> dict:  # the key is sent but never part of the cache entry
-            response = await self.client.get(url, params={**params, **({"key": key} if key else {})},
+            # The key goes in a header, never the URL: URLs end up in logs and in error messages.
+            response = await self.client.get(url, params=params, headers={"X-Goog-Api-Key": key} if key else None,
                                              timeout=CALL_TIMEOUT_S)
-            response.raise_for_status()
+            if response.is_error:  # status only: the request line could still carry details we don't want logged
+                raise httpx.HTTPStatusError(f"{source}: HTTP {response.status_code}",
+                                            request=response.request, response=response)
             return response.json()
 
         if self.session is None:
@@ -199,9 +202,11 @@ def _apply(row: Video, info: dict) -> None:
 
 
 async def add_book_info(session: Session | None, client: httpx.AsyncClient, rows: dict[str, Video],
-                        google_key: str = "") -> int:
-    """Fill in author, year, blurb and reader rating on book rows that don't have them yet. Returns how many."""
-    todo = [r for r in rows.values() if kind_of(r.video_id) == "book" and r.title
+                        google_key: str = "", order: list[str] | None = None) -> int:
+    """Fill in author, year, blurb and reader rating on book rows that don't have them yet. Returns how many.
+    order: the IDs to look at, best first (so the books that will be shown are looked up, not shop leftovers)."""
+    candidates = [rows[i] for i in order if i in rows] if order is not None else list(rows.values())
+    todo = [r for r in candidates if kind_of(r.video_id) == "book" and r.title
             and (r.info or {}).get("v") != INFO_VERSION][:MAX_BOOKS]
     if not todo:
         return 0

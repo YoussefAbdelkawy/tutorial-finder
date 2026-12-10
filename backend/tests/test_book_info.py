@@ -95,7 +95,7 @@ def test_the_key_is_sent_but_an_isbn_goes_to_open_library_by_isbn_when_google_re
     asked = []
 
     def handler(request):
-        asked.append(request.url)
+        asked.append(request)
         if request.url.host == "www.googleapis.com":
             return httpx.Response(429)
         return httpx.Response(200, json={"docs": [{"key": "/works/OL5W", "title": "Anything",
@@ -107,6 +107,24 @@ def test_the_key_is_sent_but_an_isbn_goes_to_open_library_by_isbn_when_google_re
         async with httpx.AsyncClient(transport=httpx.MockTransport(handler)) as client:
             return await add_book_info(None, client, {row.video_id: row}, google_key="k123")
     assert asyncio.run(go()) == 1
-    assert asked[0].params["key"] == "k123"
-    assert asked[1].params["q"] == "isbn:1482783339"
+    assert asked[0].headers["X-Goog-Api-Key"] == "k123"
+    assert "k123" not in str(asked[0].url)  # never in the URL, which ends up in logs
+    assert asked[1].url.params["q"] == "isbn:1482783339"
     assert row.channel == "Rogelio Samson"
+
+
+def test_books_are_looked_up_best_first_and_only_those_in_the_order():
+    rows = {i: Video(video_id=i, status="ok", title=t) for i, t in
+            [("book:amazon:B0001", "Parchment Paper Sheets"), ("book:amazon:B0002", "Flour Water Salt Yeast")]}
+    asked = []
+
+    def handler(request):
+        asked.append(request.url.params.get("q"))
+        return httpx.Response(404)
+
+    async def run():
+        async with httpx.AsyncClient(transport=httpx.MockTransport(handler)) as client:
+            await add_book_info(None, client, rows, order=["book:amazon:B0002"])
+
+    asyncio.run(run())
+    assert asked and all("Parchment" not in (q or "") for q in asked)
