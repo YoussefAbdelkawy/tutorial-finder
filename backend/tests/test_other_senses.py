@@ -3,7 +3,7 @@ from types import SimpleNamespace
 
 from app.pipeline.results import add_shop_rating, drop_other_senses
 from app.resources import classify
-from app.sources.resourcesearch import is_not_a_guide, rating_note
+from app.sources.resourcesearch import is_a_story, is_not_a_guide, rating_note
 
 
 class Words:
@@ -59,6 +59,14 @@ def test_novels_and_biographies_are_not_guides_unless_asked():
     assert is_not_a_guide("Claude's Summer: a novel", "claude book")
     assert not is_not_a_guide("Writing Fiction: A Guide", "how to write fiction")
     assert not is_not_a_guide("Mastering Claude AI. Genres: Non-fiction, Nonfiction, Technology", "claude book")
+
+
+def test_a_shop_menu_of_genres_is_not_the_book_s_genre():
+    menu = "Mastering Claude AI. Browse: Art, Biography, Business, Fiction, Mystery, Romance, Thriller"
+    assert not is_a_story("Get a copy of Mastering Claude AI", menu, "claude book")
+    assert is_a_story("Lava Cake and Lies", "Book 3 of a cozy mystery series set in a bakery", "molten cake book")
+    assert is_a_story("Claude's Summer", "A heartwarming novel about two sisters", "claude book")
+    assert is_a_story("Who Was Claude Monet? (Biography)", "", "claude book")
 
 
 def test_goodreads_get_a_copy_title_is_cleaned():

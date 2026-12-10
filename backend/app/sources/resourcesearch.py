@@ -80,6 +80,20 @@ _NOT_A_GUIDE = re.compile(r"(?<![-\w])(?<!non )(fiction|(?:a|the) novel|novels|b
                           r"criticism and interpretation|poetry|comics?|graphic novels?)\b", re.I)
 
 
+# In a shop's snippet only plain statements count: the snippets of Goodreads' pages carry its menu
+# ("Fiction, Nonfiction, Romance..."), so a bare genre word there says nothing about the book.
+_A_STORY = re.compile(r"\b(?:a|an) (?:\w+ ){0,2}(?:novel|mystery|romance|thriller|memoir|biography|picture book)\b|"
+                      r"\b(?:cozy|murder) myster(?:y|ies)\b", re.I)
+
+
+def is_a_story(title: str | None, snippet: str | None, query: str = "") -> bool:
+    """A shop result for a novel or a biography: said in its title, or plainly in its snippet."""
+    if is_not_a_guide(title, query):
+        return True
+    found = _A_STORY.search(snippet or "")
+    return bool(found) and not any(w in query.lower() for w in re.findall(r"[a-z]+", found.group(0).lower())[-1:])
+
+
 def is_not_a_guide(text: str | None, query: str = "") -> bool:
     """A novel, biography or children's book: about the subject's word, not a way to learn it."""
     found = _NOT_A_GUIDE.search(text or "")
@@ -215,11 +229,8 @@ class ResourceSearchSource(WebSearchSource):
             if found is None or found.kind not in ("book", "course"):
                 log.info("resourcesearch: skipped %s (not one book or course)", r["url"])
                 continue  # a search page, a category, an author page
-            if found.kind == "book" and (is_blank_book(r["title"], q)
-                                         or is_not_a_guide(f"{r['title']} {r['snippet']}", q)):
-                log.info("resourcesearch: skipped %s (not a book to learn from: %r)", r["url"],
-                         (_NOT_A_GUIDE.search(f"{r['title']} {r['snippet']}") or _BLANK_BOOK.search(r["title"] or "")
-                          or [None])[0])
+            if found.kind == "book" and (is_blank_book(r["title"], q) or is_a_story(r["title"], r["snippet"], q)):
+                log.info("resourcesearch: skipped %s (not a book to learn from)", r["url"])
                 continue
             out.append(RawMention(
                 video_id=found.id, source=self.name, site="web search", tier=Tier.SEARCH, url=r["url"],
