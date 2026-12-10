@@ -49,7 +49,9 @@ button { touch-action: manipulation; }
 .skip { position: absolute; left: -999px; }
 .skip:focus { left: 1rem; top: 1rem; background: var(--surface); padding: .5rem .75rem; z-index: 30; }
 
-.top, main { width: 100%; max-width: 60rem; margin: 0 auto; padding-inline: 1.25rem; }
+/* Page width: one column up to 60rem; wide screens use most of the window (see the end of this file). */
+:root { --page: 60rem; }
+.top, main { width: 100%; max-width: var(--page); margin: 0 auto; padding-inline: 1.25rem; }
 
 /* Theme switch */
 .theme {
@@ -103,7 +105,7 @@ button { touch-action: manipulation; }
 
 /* After a search: logo and search box share one sticky bar. */
 .searched .top {
-  position: sticky; top: 0; z-index: 20; max-width: none; padding: .625rem max(1.25rem, calc((100% - 60rem) / 2 + 1.25rem));
+  position: sticky; top: 0; z-index: 20; max-width: none; padding: .625rem max(1.25rem, calc((100% - var(--page)) / 2 + 1.25rem));
   display: flex; align-items: center; gap: 1.25rem;
   background: color-mix(in srgb, var(--bg) 92%, transparent); border-bottom: 1px solid var(--line);
   backdrop-filter: saturate(1.4) blur(8px);
@@ -248,4 +250,18 @@ button { touch-action: manipulation; }
   .thumb { aspect-ratio: 4 / 3; }
   .title { font-size: 1.0625rem; }
   .ask button[type="submit"] { padding: 0 1.1rem; }
+}
+
+/* Wide screens: the page grows with the window, and from about 1400px the results sit in two columns,
+   still one white panel split by hairlines. Ranked order reads left to right, then down. */
+@media (min-width: 75rem) {
+  :root { --page: min(94vw, 112rem); }
+  .card { grid-template-columns: 14rem minmax(0, 1fr); }
+}
+@media (min-width: 88rem) {
+  .results { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); }
+  .card { border-top: 1px solid var(--line); }
+  .card:nth-child(-n + 2) { border-top: 0; }
+  .card:nth-child(even) { border-left: 1px solid var(--line); }
+  .card:only-child { grid-column: 1 / -1; }
 }
