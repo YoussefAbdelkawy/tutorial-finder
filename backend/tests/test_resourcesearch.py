@@ -106,3 +106,12 @@ def test_a_short_subject_is_searched_once():
 
     run(Settings(tavily_api_key="k"), handler)
     assert sorted(asked) == ["api.tavily.com"] * 3 + ["openlibrary.org"]  # books, courses, articles
+
+
+def test_blank_books_are_left_out_unless_asked_for():
+    from app.sources.resourcesearch import is_blank_book
+    assert is_blank_book("Hair Dresser's Notebook")
+    assert is_blank_book("Hair Dresser Gift Idea Lined Journal")
+    assert is_blank_book("Little Big Hair Dresser Coloring Book")
+    assert not is_blank_book("The Men's Hair Book: A Male's Guide To Hair Care")
+    assert not is_blank_book("Bullet Journal Method", "bullet journal method")

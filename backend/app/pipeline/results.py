@@ -33,6 +33,7 @@ from app.repo_language import wrong_language_repos
 from app.levels import asked_level, guess_levels, mixed_title
 from app.models import Mention, MentionScore, Search, SearchMention, SearchResult, Video
 from app.pipeline.search import normalise, run_search
+from app.book_info import add_book_info
 from app.channel_about import channel_about
 from app.comments import viewer_mentions
 from app.quality import apply_quality, from_lecture_list
@@ -159,6 +160,7 @@ def _card(row: SearchResult, video: Video | None) -> dict:
         "viewers": (row.details or {}).get("viewers"),  # {"for", "against", "read"}: the comment sample behind "why"
         "problems": details.get("problems", []),  # what the people who had problems said, both sides shown
         "more_quotes": (row.details or {}).get("more_quotes", []),  # each with "tone": for / against
+        "info": video.info if video else None,  # books: authors, year, pages, rating, ratings, verdict
     }
 
 
@@ -285,8 +287,10 @@ async def find_videos(
     # Repos in another programming language than the search names ("python" search, JavaScript repo).
     language_task = wrong_language_repos(session, client, settings.github_token, query_fixed,
                                          [i for i in ids if kind_of(i) == "repo" and relevance.get(i, 0) > 0])
-    viewers, moments, about, wrong_language = await asyncio.gather(comments_task, captions_task, about_task,
-                                                                   language_task)
+    # Book details wait on Google Books / Open Library, so they run alongside the comments too.
+    books_task = _book_details(session, client, settings, videos, relevance, search)
+    viewers, moments, about, wrong_language, _ = await asyncio.gather(comments_task, captions_task, about_task,
+                                                                      language_task, books_task)
     for item_id in wrong_language:
         relevance[item_id] = 0.0
     lap("comments_and_captions")
@@ -457,3 +461,13 @@ async def _video_rows(
             session.add(rows[i])
         session.flush()
     return rows
+
+
+async def _book_details(session: Session, client: httpx.AsyncClient, settings: Settings, videos: dict[str, Video],
+                        relevance: dict[str, float], search: Search) -> None:
+    """Author, year, blurb and reader rating for the books that match best (the ones that will be shown)."""
+    order = sorted((i for i in videos if kind_of(i) == "book" and relevance.get(i, 0) > 0), key=lambda i: -relevance[i])
+    try:
+        await add_book_info(session, client, videos, settings.youtube_api_key, order)
+    except Exception as error:  # noqa: BLE001 - a book card without its details is still a result
+        log.warning("search %s: book details skipped: %s", search.id, type(error).__name__)

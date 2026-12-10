@@ -201,7 +201,11 @@ function card(result) {
 
   // One quiet line: where it's from, what it is, then the facts.
   const meta = node.querySelector(".meta");
-  const bits = [isVideo(result) ? (result.channel || "YouTube") : host(url), KINDS[type]?.[0] || "Link"];
+  const info = type === "book" ? result.info || {} : {};
+  const bits = isVideo(result) ? [result.channel || "YouTube", KINDS[type]?.[0] || "Link"]
+    : type === "book" && result.channel ? [`by ${result.channel}`, "Book", host(url)]
+    : [host(url), KINDS[type]?.[0] || "Link"];
+  if (info.pages) bits.push(`${info.pages} pages`);
   // Length sits on the picture and the comment count is in the line below, so they aren't repeated here.
   const skip = new Set([type === "video" ? duration(result.duration_s) : null,
     result.comment_count != null ? views(result.comment_count, "comment") : null]);
@@ -220,6 +224,8 @@ function card(result) {
     }
     meta.append(span);
   });
+
+  if (type === "book") bookLines(node, result, info, levelName);
 
   const why = node.querySelector(".why");
   why.querySelector("span").textContent = result.why || "";
@@ -250,7 +256,7 @@ function card(result) {
   }
   const bullets = document.createElement("ul");
   bullets.className = "points";
-  for (const point of result.summary || []) {
+  for (const point of info.about?.length ? [] : result.summary || []) { // a book's blurb is already on the card
     const li = document.createElement("li");
     if (point.at != null && type === "video") {
       const jump = document.createElement("a"); // a chapter: open the video at that minute
@@ -305,6 +311,46 @@ function card(result) {
     more.querySelector("summary").textContent = label[0].toUpperCase() + label.slice(1);
   }
   return node;
+}
+
+// A book's card: what readers think (rating, how many rated it, a plain verdict), who it suits,
+// and the start of its blurb. Shown on the card itself, not under Details.
+function bookLines(node, result, info, levelName) {
+  const anchor = node.querySelector(".meta");
+  const lines = [];
+  const rating = document.createElement("p");
+  rating.className = "rating";
+  if (info.rating != null && info.ratings) {
+    const stars = document.createElement("span");
+    stars.className = "stars";
+    stars.setAttribute("aria-hidden", "true");
+    stars.style.setProperty("--score", String(info.rating));
+    const n = new Intl.NumberFormat("en").format(info.ratings);
+    rating.append(stars, `${info.rating.toFixed(1)} from ${n} rating${info.ratings === 1 ? "" : "s"} on ${info.rated_on}`);
+    const word = document.createElement("strong");
+    word.textContent = info.verdict;
+    rating.append(" · ", word);
+    lines.push(rating);
+  } else if (result.info) {
+    rating.textContent = "No reader ratings yet";
+    lines.push(rating);
+  }
+  const who = { beginner: "beginners", intermediate: "people who know the basics", advanced: "experienced people" }[result.level];
+  const topics = (info.categories || []).slice(0, 2).join(", ");
+  const fit = [who ? `Good for ${who}` : "", topics ? `Topic: ${topics}` : ""].filter(Boolean);
+  if (fit.length) {
+    const line = document.createElement("p");
+    line.className = "fit";
+    line.textContent = fit.join(" · ");
+    lines.push(line);
+  }
+  if (info.about?.length) {
+    const about = document.createElement("p");
+    about.className = "blurb";
+    about.textContent = info.about.join(" ");
+    lines.push(about);
+  }
+  anchor.after(...lines);
 }
 
 function heading(text) {
