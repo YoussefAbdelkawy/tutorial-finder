@@ -110,3 +110,16 @@ def test_chapters_with_the_name_before_the_time_keep_their_own_times():
     assert summarize("Intro 00:26 Sourdough Starter 01:15 Mixing Dough 04:15 Shaping Dough 06:26") == expected
     assert summarize("Intro - 00:26\nSourdough Starter - 01:15\nMixing Dough - 04:15\nShaping Dough - 06:26") == expected
     assert summarize("Chapters: Intro (00:26), Sourdough Starter (01:15), Mixing Dough (04:15), Shaping Dough (06:26)") == expected
+
+
+def test_channel_blurbs_are_not_what_the_video_teaches():
+    out = summarize("On this channel I post new baking videos every week. I'm a self-taught baker from Ohio. "
+                    "We mix, fold and shape a sourdough loaf. Don't forget to like and share the video!")
+    assert out == [{"text": "We mix, fold and shape a sourdough loaf.", "at": None}]
+
+
+def test_sentences_that_say_what_it_teaches_come_first():
+    out = summarize("This recipe has been in my family for years. "
+                    "You will learn how to laminate dough and shape croissants.")
+    assert out[0]["text"] == "You will learn how to laminate dough and shape croissants."
+    assert len(out) == 2  # the other sentence still fills the second bullet
