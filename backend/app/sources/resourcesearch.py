@@ -75,7 +75,7 @@ def is_blank_book(title: str | None, query: str = "") -> bool:
 
 # A story or a life, not a book to learn from: "Who was Claude Monet?" (Juvenile, Biography) for "how to use
 # claude", "Lava Cake and Lies" (a cozy mystery) for "how to make a molten cake". Kept when the query asks for one.
-_NOT_A_GUIDE = re.compile(r"(?<![-\w])(?<!non )(fiction|novels?|biograph(?:y|ies)|autobiograph(?:y|ies)|memoirs?|juvenile|"
+_NOT_A_GUIDE = re.compile(r"(?<![-\w])(?<!non )(fiction|(?:a|the) novel|novels|biograph(?:y|ies)|autobiograph(?:y|ies)|memoirs?|juvenile|"
                           r"children's|picture books?|(?:cozy|murder) myster(?:y|ies)|mystery (?:book|series|novel)s?|romance|thrillers?|"
                           r"criticism and interpretation|poetry|comics?|graphic novels?)\b", re.I)
 
@@ -217,7 +217,9 @@ class ResourceSearchSource(WebSearchSource):
                 continue  # a search page, a category, an author page
             if found.kind == "book" and (is_blank_book(r["title"], q)
                                          or is_not_a_guide(f"{r['title']} {r['snippet']}", q)):
-                log.info("resourcesearch: skipped %s (not a book to learn from)", r["url"])
+                log.info("resourcesearch: skipped %s (not a book to learn from: %r)", r["url"],
+                         (_NOT_A_GUIDE.search(f"{r['title']} {r['snippet']}") or _BLANK_BOOK.search(r["title"] or "")
+                          or [None])[0])
                 continue
             out.append(RawMention(
                 video_id=found.id, source=self.name, site="web search", tier=Tier.SEARCH, url=r["url"],

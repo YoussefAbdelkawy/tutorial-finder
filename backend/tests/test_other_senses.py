@@ -55,6 +55,8 @@ def test_novels_and_biographies_are_not_guides_unless_asked():
     assert is_not_a_guide("Who was Claude Monet? Juvenile Nonfiction, Painters", "claude")
     assert is_not_a_guide("Lava Cake and Lies (A Cozy Mystery Book 3)", "molten cake book")
     assert not is_not_a_guide("The Molten Cake Cookbook", "molten cake book")
+    assert not is_not_a_guide("Mastering Claude AI: novel ways to work with AI", "claude book")
+    assert is_not_a_guide("Claude's Summer: a novel", "claude book")
     assert not is_not_a_guide("Writing Fiction: A Guide", "how to write fiction")
     assert not is_not_a_guide("Mastering Claude AI. Genres: Non-fiction, Nonfiction, Technology", "claude book")
 
