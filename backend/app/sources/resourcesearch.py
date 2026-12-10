@@ -73,6 +73,27 @@ def is_blank_book(title: str | None, query: str = "") -> bool:
     return bool(found) and found.group(0).lower() not in query.lower()
 
 
+# A story or a life, not a book to learn from: "Who was Claude Monet?" (Juvenile, Biography) for "how to use
+# claude", "Lava Cake and Lies" (a cozy mystery) for "how to make a molten cake". Kept when the query asks for one.
+_NOT_A_GUIDE = re.compile(r"\b(fiction|novels?|biograph(?:y|ies)|autobiograph(?:y|ies)|memoirs?|juvenile|"
+                          r"children's|picture books?|(?:cozy|murder) myster(?:y|ies)|mystery (?:book|series|novel)s?|romance|thrillers?|"
+                          r"criticism and interpretation|poetry|comics?|graphic novels?)\b", re.I)
+
+
+def is_not_a_guide(text: str | None, query: str = "") -> bool:
+    """A novel, biography or children's book: about the subject's word, not a way to learn it."""
+    found = _NOT_A_GUIDE.search(text or "")
+    return bool(found) and found.group(0).lower() not in query.lower()
+
+
+def rating_note(result: dict) -> str:
+    """The shop's reader rating that the search engine shows next to the result: " [rated 4.4 from 120 ratings]"."""
+    rating, count = result.get("rating"), result.get("ratingCount")
+    if not isinstance(rating, (int, float)) or not isinstance(count, int) or count <= 0:
+        return ""
+    return f" [rated {rating:g} from {count} ratings]"
+
+
 def subject_variants(query: str) -> list[str]:
     """The subject, then its last two words when it is longer: "male hair dresser" -> ["male hair dresser", "hair dresser"]."""
     subject = subject_of(query)
@@ -142,7 +163,7 @@ class ResourceSearchSource(WebSearchSource):
         return list(found.values())
 
     async def _open_library(self, subject: str) -> list[RawMention]:
-        params = {"q": subject, "limit": 20, "fields": "key,title,subtitle,author_name,first_publish_year"}
+        params = {"q": subject, "limit": 20, "fields": "key,title,subtitle,author_name,first_publish_year,subject"}
 
         async def call() -> dict:
             response = await self.client.get(OPEN_LIBRARY_URL, params=params, timeout=OPEN_LIBRARY_TIMEOUT_S)
@@ -158,12 +179,16 @@ class ResourceSearchSource(WebSearchSource):
                 continue
             if is_blank_book(title, subject):
                 continue
+            subjects = [str(x) for x in (doc.get("subject") or [])[:12]]
+            if is_not_a_guide(" ".join([title, *subjects]), subject):
+                continue
             authors = ", ".join((doc.get("author_name") or [])[:2])
             out.append(RawMention(
                 video_id=f"book:openlibrary.org{doc['key']}", source=self.name, site="openlibrary.org",
                 tier=Tier.SEARCH, url=f"https://openlibrary.org{doc['key']}",
                 text_snippet=f"[{doc.get('title')}] {title}" + (f" by {authors}" if authors else "")
-                             + (f" ({doc['first_publish_year']})" if doc.get("first_publish_year") else ""),
+                             + (f" ({doc['first_publish_year']})" if doc.get("first_publish_year") else "")
+                             + (f". About: {', '.join(subjects[:5])}" if subjects else ""),
                 title=doc.get("title"),
             ))
             if len(out) >= MAX_BOOKS:
@@ -189,11 +214,13 @@ class ResourceSearchSource(WebSearchSource):
             if found is None or found.kind not in ("book", "course"):
                 log.info("resourcesearch: skipped %s (not one book or course)", r["url"])
                 continue  # a search page, a category, an author page
-            if found.kind == "book" and is_blank_book(r["title"], q):
+            if found.kind == "book" and (is_blank_book(r["title"], q)
+                                         or is_not_a_guide(f"{r['title']} {r['snippet']}", q)):
+                log.info("resourcesearch: skipped %s (not a book to learn from)", r["url"])
                 continue
             out.append(RawMention(
                 video_id=found.id, source=self.name, site="web search", tier=Tier.SEARCH, url=r["url"],
-                text_snippet=f"[{r['title']}] {r['snippet']}"[:SNIPPET_CHARS],
+                text_snippet=(f"[{r['title']}] {r['snippet']}"[:SNIPPET_CHARS] + rating_note(r)),
                 title=shop_title(r["title"]) or found.title,
             ))
         return out
