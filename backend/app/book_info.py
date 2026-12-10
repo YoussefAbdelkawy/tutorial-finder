@@ -37,6 +37,7 @@ log = logging.getLogger(__name__)
 
 GOOGLE_BOOKS_URL = "https://www.googleapis.com/books/v1/volumes"
 OPEN_LIBRARY_URL = "https://openlibrary.org/search.json"
+OPEN_LIBRARY_COVER_URL = "https://covers.openlibrary.org/b/id/{id}-M.jpg"
 OPEN_LIBRARY_WORK_URL = "https://openlibrary.org{key}.json"
 TOTAL_TIMEOUT_S = 6.0  # runs alongside the comments step (8 s or more), so this costs no extra wait
 CALL_TIMEOUT_S = 3.5
@@ -45,7 +46,7 @@ MAX_BOOKS = 15
 TITLE_MATCH = 0.6  # share of our title's words the found book's title must have
 BLURB_SENTENCES = 2
 BLURB_CHARS = 220
-INFO_VERSION = 2  # bump to look every book up again (version 1 could take a same-named book's details)
+INFO_VERSION = 3  # bump to look every book up again (version 1 could take a same-named book's details)
 
 _ASIN_ISBN = re.compile(r"^book:amazon\.com/dp/(\d{9}[\dX])$", re.I)
 _OL_WORK = re.compile(r"^book:openlibrary\.org(/works/OL\w+W)$")
@@ -156,7 +157,7 @@ class BookInfo:
         q = f"key:{work.group(1)}" if work else f"isbn:{isbn}" if isbn else re.sub(r"\s*(?:\.\.\.|…)$", "", title)
         params = {"q": q, "limit": 3,
                   "fields": "key,title,subtitle,author_name,first_publish_year,number_of_pages_median,"
-                            "ratings_average,ratings_count,subject"}
+                            "ratings_average,ratings_count,subject,already_read_count,want_to_read_count,cover_i"}
         try:
             data = await self._get("openlibrary_book", OPEN_LIBRARY_URL, params)
         except (httpx.HTTPError, ValueError) as error:
@@ -166,9 +167,10 @@ class BookInfo:
             if not (work or isbn) and not _same_title(title, f"{doc.get('title') or ''} {doc.get('subtitle') or ''}"):
                 continue
             about = []
-            if work:
+            work_key = work.group(1) if work else doc.get("key")
+            if work_key:  # the work page has the description, whichever shop the book came from
                 try:
-                    data = await self._get("openlibrary_work", OPEN_LIBRARY_WORK_URL.format(key=work.group(1)), {})
+                    data = await self._get("openlibrary_work", OPEN_LIBRARY_WORK_URL.format(key=work_key), {})
                     description = data.get("description")
                     about = blurb(description.get("value") if isinstance(description, dict) else description)
                 except (httpx.HTTPError, ValueError):
@@ -182,8 +184,11 @@ class BookInfo:
                 "ratings": doc.get("ratings_count") or 0,
                 "about": about,
                 "categories": (doc.get("subject") or [])[:3],
-                "cover": None,
+                "cover": OPEN_LIBRARY_COVER_URL.format(id=doc["cover_i"]) if doc.get("cover_i") else None,
                 "rated_on": "Open Library",
+                # how many Open Library readers marked it read / want to read: a signal when ratings are few
+                "readers": doc.get("already_read_count") or 0,
+                "want": doc.get("want_to_read_count") or 0,
             }
         return None
 
@@ -197,7 +202,7 @@ def _apply(row: Video, info: dict) -> None:
         row.published_at = datetime(info["year"], 1, 1, tzinfo=UTC) if info.get("year") else row.published_at
     if info.get("about") and (ours or not row.summary):
         row.summary = [{"text": s, "at": None} for s in info["about"]]
-    if info.get("cover") and (ours or not row.thumbnail_url):
+    if info.get("cover") and not row.thumbnail_url:  # the shop's own picture is kept when there is one
         row.thumbnail_url = info["cover"]
 
 
