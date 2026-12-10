@@ -305,7 +305,9 @@ class WebSearchSource(Source):
         if provider == "tavily":
             return [{"url": r.get("url", ""), "title": r.get("title", ""), "snippet": r.get("content", ""),
                      "raw": (r.get("raw_content") or "")[:MAX_PAGE_BYTES]} for r in data.get("results", [])]
-        return [{"url": r.get("link", ""), "title": r.get("title", ""), "snippet": r.get("snippet", "")}
+        # Shops' results can carry the reader rating Google shows under them (Goodreads, Amazon).
+        return [{"url": r.get("link", ""), "title": r.get("title", ""), "snippet": r.get("snippet", ""),
+                 **{k: r[k] for k in ("rating", "ratingCount") if k in r}}
                 for r in data.get("organic", [])][:max_results]
 
     async def _download_all(self, urls: list[str]) -> dict[str, str]:

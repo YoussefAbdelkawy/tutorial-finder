@@ -17,6 +17,7 @@ Steps:
 
 import asyncio
 import logging
+import re
 import time
 from collections.abc import Awaitable, Callable
 from dataclasses import asdict, dataclass, field
@@ -33,12 +34,12 @@ from app.repo_language import wrong_language_repos
 from app.levels import asked_level, guess_levels, mixed_title
 from app.models import Mention, MentionScore, Search, SearchMention, SearchResult, Video
 from app.pipeline.search import normalise, run_search
-from app.book_info import add_book_info, apply_info as apply_book_info
+from app.book_info import add_book_info, apply_info as apply_book_info, verdict
 from app.channel_about import channel_about
 from app.comments import viewer_mentions
 from app.quality import apply_quality, from_lecture_list
 from app.ranker import MIN_RELEVANCE, MentionIn, VideoIn, rank
-from app.relevance import Embedder, get_embedder, keyword_relevance, score_videos, video_text
+from app.relevance import Embedder, get_embedder, keyword_relevance, score_videos, sense_scores, video_text
 from app.sources.base import RawMention, Source
 from app.transcripts import find_moments
 from app.votes import classify_vote
@@ -51,6 +52,7 @@ log = logging.getLogger(__name__)
 
 MAX_RESULTS = 30
 MIN_PER_KIND = 3  # each of books, courses, articles and repos keeps this many places, when found
+PER_KIND = {"book": 5, "course": 4}  # books and courses are what people miss most: a few more places
 
 
 def top_with_every_kind(ranked: list, limit: int = MAX_RESULTS, per_kind: int = MIN_PER_KIND) -> list:
@@ -65,13 +67,43 @@ def top_with_every_kind(ranked: list, limit: int = MAX_RESULTS, per_kind: int = 
     kind = lambda r: kind_of(r.video_id)  # noqa: E731
     reserved = []
     for k in ("book", "course", "article", "repo"):
-        reserved += [r for r in ranked if kind(r) == k][:per_kind]
+        reserved += [r for r in ranked if kind(r) == k][:max(per_kind, PER_KIND.get(k, 0))]
     keep = {id(r) for r in reserved}
     for r in ranked:  # then the rest, best first, until the list is full
         if len(keep) >= limit:
             break
         keep.add(id(r))
     return [r for r in ranked if id(r) in keep]
+
+SENSE_VIDEOS = 8  # the best videos whose titles show which sense of the query is meant
+SENSE_MIN = 0.40  # a book or course less like those videos than this is about another sense of the word
+
+
+def drop_other_senses(relevance: dict[str, float], videos: dict[str, Video], texts: dict[str, str],
+                      embedder: Embedder | None | bool) -> dict[str, float]:
+    """Books and courses about another sense of the query's words get relevance 0.
+
+    "how to use claude": the videos are about Claude the AI, a library search also finds "Who was Claude
+    Monet?". The book names the word, so it scored as relevant; next to the videos' titles it is not.
+    Seen live: the Monet books scored 0.31 and 0.37 against Claude AI videos, a Claude Code book 0.42.
+    """
+    top = sorted((i for i in relevance if kind_of(i) == "video" and videos.get(i) is not None and videos[i].title
+                  and relevance[i] >= MIN_RELEVANCE), key=lambda i: -relevance[i])[:SENSE_VIDEOS]
+    checked = [i for i in relevance if kind_of(i) in ("book", "course") and relevance[i] > 0 and i in texts]
+    try:
+        scores = sense_scores([videos[i].title for i in top], [texts[i] for i in checked], embedder)
+    except Exception as error:  # noqa: BLE001 - without the check the list is the same as before
+        log.warning("sense check skipped: %r", error)
+        return relevance
+    if scores is None:
+        return relevance
+    out = dict(relevance)
+    for i, score in zip(checked, scores):
+        log.info("sense %.2f %s %s", score, "keep" if score >= SENSE_MIN else "drop", (videos[i].title or i)[:80])
+        if score < SENSE_MIN:
+            out[i] = 0.0
+    return out
+
 
 COMMENT_CANDIDATES = 20  # read the comments of this many best matches (1 YouTube quota unit each)
 TRANSCRIPT_CANDIDATES = 5  # look inside the captions of this many best matches (fetched in parallel)
@@ -297,6 +329,7 @@ async def find_videos(
         urls.setdefault(m.video_id, []).append(m.url or "")
     lecture_ids = {i for i in ids if from_lecture_list(urls.get(i, []))}
     relevance = apply_quality(query_fixed, apply_build_intent(query_fixed, relevance, meta), meta, lecture_ids)
+    relevance = drop_other_senses(relevance, videos, dict(zip(ids, texts)), embedder)
 
     lap("relevance")
 
@@ -322,7 +355,7 @@ async def find_videos(
     language_task = wrong_language_repos(session, client, settings.github_token, query_fixed,
                                          [i for i in ids if kind_of(i) == "repo" and relevance.get(i, 0) > 0])
     # Book details wait on Google Books / Open Library, so they run alongside the comments too.
-    books_task = _book_details(session, client, settings, videos, relevance, search)
+    books_task = _book_details(session, client, settings, videos, relevance, search, snippets)
     viewers, moments, about, wrong_language, _ = await asyncio.gather(
         timed("·comments", comments_task), timed("·captions", captions_task), timed("·channels", about_task),
         timed("·repo_languages", language_task), timed("·books", books_task))
@@ -436,6 +469,7 @@ async def _send_preview(
         lecture_ids = {i for i in ids if from_lecture_list(urls.get(i, []))}
         relevance = apply_quality(query_fixed, apply_build_intent(query_fixed, dict(zip(ids, scores)), meta), meta,
                                   lecture_ids)
+        relevance = await asyncio.to_thread(drop_other_senses, relevance, videos, dict(zip(ids, texts)), embedder)
         # The same level guesses as the full list, so the levels don't jump from 0 to their counts later.
         guessed = await _guess_levels(videos, ids, relevance, embedder)
         ranked = rank(
@@ -510,10 +544,34 @@ async def _video_rows(
 
 
 async def _book_details(session: Session, client: httpx.AsyncClient, settings: Settings, videos: dict[str, Video],
-                        relevance: dict[str, float], search: Search) -> None:
+                        relevance: dict[str, float], search: Search, snippets: dict[str, list[str]] | None = None) -> None:
     """Author, year, blurb and reader rating for the books that match best (the ones that will be shown)."""
     order = sorted((i for i in videos if kind_of(i) == "book" and relevance.get(i, 0) > 0), key=lambda i: -relevance[i])
     try:
         await add_book_info(session, client, videos, settings.youtube_api_key, order)
     except Exception as error:  # noqa: BLE001 - a book card without its details is still a result
         log.warning("search %s: book details skipped: %s", search.id, type(error).__name__)
+    for i in order:
+        add_shop_rating(videos[i], (snippets or {}).get(i, []))
+
+
+_SHOP_RATING = re.compile(r"\[rated (\d(?:\.\d+)?) from (\d+) ratings\]")
+
+
+def add_shop_rating(row: Video, snippets: list[str]) -> None:
+    """The reader rating the shop's search result showed (Goodreads, Amazon), for a book the libraries don't rate.
+
+    New books ("Mastering Claude AI") are rarely on Open Library, so without this their card has no numbers.
+    """
+    info = dict(row.info or {})
+    if info.get("rating") is not None and info.get("ratings"):
+        return
+    for snippet in snippets:
+        found = _SHOP_RATING.search(snippet or "")
+        if not found:
+            continue
+        rating, count = round(float(found.group(1)), 1), int(found.group(2))
+        shop = "Goodreads" if "goodreads.com" in row.video_id else "Amazon" if "amazon.com" in row.video_id else "the shop"
+        info.update(rating=rating, ratings=count, rated_on=shop, verdict=verdict(rating, count))
+        row.info = info
+        return

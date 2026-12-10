@@ -116,3 +116,15 @@ def test_blank_books_are_left_out_unless_asked_for():
     assert is_blank_book("Little Big Hair Dresser Coloring Book")
     assert not is_blank_book("The Men's Hair Book: A Male's Guide To Hair Care")
     assert not is_blank_book("Bullet Journal Method", "bullet journal method")
+
+
+def test_the_most_read_library_books_come_first():
+    def handler(request):
+        if request.url.host == "openlibrary.org":
+            assert "readinglog_count" in request.url.params["fields"]
+            return httpx.Response(200, json={"docs": [
+                {"key": f"/works/OL{n}W", "title": f"Sand Art {n}", "readinglog_count": n} for n in range(10)]})
+        return httpx.Response(200, json={"results": []})
+
+    mentions = run(Settings(tavily_api_key="", serper_api_key=""), handler)
+    assert [m.video_id for m in mentions][:3] == [f"book:openlibrary.org/works/OL{n}W" for n in (9, 8, 7)]

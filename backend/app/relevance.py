@@ -33,6 +33,7 @@ KEYWORD_WEIGHT = 0.25  # share of the score from exact word matches when the mod
 # what people said. Without it, a page about sourdough that also links a video-editor ad
 # makes the ad look like a sourdough video.
 TITLE_WEIGHT = 0.5
+SENSE_MIN_VIDEOS = 3  # fewer good videos than this: too little to tell which sense the query means
 MAX_SCORED = 150  # candidates that go through the model; the rest get a keyword-only score
 
 
@@ -172,6 +173,23 @@ def score_videos(
     for i in rest:
         scores[i] = (1 - TITLE_WEIGHT) * KEYWORD_WEIGHT * keyword[i]
     return scores
+
+
+def sense_scores(video_titles: Sequence[str], texts: Sequence[str], embedder: Embedder | None | bool = True) -> list[float] | None:
+    """How close each text is to what the best videos are about, from 0 to 1; None when that can't be told.
+
+    A one-word subject can mean several things: "how to use claude" finds videos about Claude the AI,
+    but a library search for "claude" finds books about Claude Monet. The videos YouTube matches show
+    which sense the person means, so a book or course is compared with their titles together.
+    """
+    if embedder is True:
+        embedder = get_embedder()
+    if embedder is None or len(video_titles) < SENSE_MIN_VIDEOS or not texts:
+        return None
+    vectors = embedder.encode([*video_titles, *texts])
+    dims = len(vectors[0])
+    centre = [sum(v[d] for v in vectors[:len(video_titles)]) / len(video_titles) for d in range(dims)]
+    return [max(0.0, _cosine(centre, v)) for v in vectors[len(video_titles):]]
 
 
 def _mix(q: Sequence[float], v: Sequence[float], keyword: float) -> float:

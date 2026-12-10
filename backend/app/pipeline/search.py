@@ -194,8 +194,8 @@ def _save_resource_titles(session: Session, mentions: list[RawMention]) -> None:
         row = rows.get(item_id)
         if row is None:
             session.add(Video(video_id=item_id, status="ok", title=title))
-        elif not row.title and title:
-            row.title = title
+        elif title and (not row.title or row.title.lower().startswith("get a copy of ")):
+            row.title = title  # (a Goodreads title saved before its "Get a copy of" was cut off)
     session.flush()
 
 async def _main(query: str) -> None:

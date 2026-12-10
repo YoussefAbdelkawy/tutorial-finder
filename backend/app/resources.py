@@ -41,7 +41,7 @@ _ANCHOR_RE = re.compile(r"<a\b[^>]*?href\s*=\s*[\"']([^\"']+)[\"'][^>]*>(.*?)</a
 _MARKDOWN_LINK_RE = re.compile(r"\[([^\]]{1,300})\]\((https?://[^)\s]+)\)")
 _CHROME_RE = re.compile(r"<(nav|header|footer|aside)\b[^>]*>.*?</\1\s*>", re.IGNORECASE | re.S)
 _TAG_RE = re.compile(r"<[^>]+>")
-_ASIN_RE = re.compile(r"/(?:dp|gp/product|gp/aw/d|exec/obidos/asin)/([A-Z0-9]{10})(?:[/?]|$)", re.IGNORECASE)
+_ASIN_RE = re.compile(r"/(?:dp|gp/product|gp/aw/d|gp/offer-listing|exec/obidos/asin)/([A-Z0-9]{10})(?:[/?]|$)", re.IGNORECASE)
 
 
 @dataclass(frozen=True)
@@ -159,10 +159,13 @@ def _book(host: str, segs: list[str], parts):
         before = parts.path[: asin.start()]
         title = _slug_title(_seg(before)[-1]) if _seg(before) else None
         return "book", f"amazon.com/dp/{asin.group(1).upper()}", title
-    if host == "goodreads.com" and segs[:2] == ["book", "show"] and len(segs) == 3:
-        number = re.match(r"\d+", segs[2])
+    # goodreads.com/book/show/123-title, and the same book's other pages: /book/123-title/get_a_copy
+    show = segs[:2] == ["book", "show"] and len(segs) == 3
+    if host == "goodreads.com" and (show or segs[:1] == ["book"] and len(segs) >= 2 and re.match(r"\d", segs[1])):
+        slug = segs[2] if show else segs[1]
+        number = re.match(r"\d+", slug)
         if number:
-            rest = segs[2][number.end():].lstrip(".-_")
+            rest = slug[number.end():].lstrip(".-_")
             return "book", f"goodreads.com/book/show/{number.group(0)}", _slug_title(rest) if rest else None
     if host == "oreilly.com" and segs[:2] == ["library", "view"] and len(segs) >= 4:
         return "book", f"oreilly.com/library/view/{segs[2]}/{segs[3]}".lower(), _slug_title(segs[2])
@@ -172,7 +175,7 @@ def _book(host: str, segs: list[str], parts):
         return "book", f"pragprog.com/titles/{segs[1]}".lower(), None
     if host == "leanpub.com" and len(segs) == 1 and segs[0] not in ("bookstore", "courses", "login"):
         return "book", f"leanpub.com/{segs[0]}".lower(), _slug_title(segs[0])
-    if host == "bookshop.org" and len(segs) >= 3 and segs[:2] == ["p", "books"]:
+    if (host == "bookshop.org" or host.endswith(".bookshop.org")) and len(segs) >= 3 and segs[:2] == ["p", "books"]:
         return "book", f"bookshop.org/p/books/{segs[2]}".lower(), _slug_title(segs[2])
     if host == "barnesandnoble.com" and len(segs) >= 3 and segs[0] == "w":
         return "book", f"barnesandnoble.com/w/{segs[1]}/{segs[2]}".lower(), _slug_title(segs[1])

@@ -73,6 +73,41 @@ def is_blank_book(title: str | None, query: str = "") -> bool:
     return bool(found) and found.group(0).lower() not in query.lower()
 
 
+# A story or a life, not a book to learn from: "Who was Claude Monet?" (Juvenile, Biography) for "how to use
+# claude", "Lava Cake and Lies" (a cozy mystery) for "how to make a molten cake". Kept when the query asks for one.
+_NOT_A_GUIDE = re.compile(r"(?<![-\w])(?<!non )(fiction|(?:a|the) novel|novels|biograph(?:y|ies)|autobiograph(?:y|ies)|memoirs?|juvenile|"
+                          r"children's|picture books?|(?:cozy|murder) myster(?:y|ies)|mystery (?:book|series|novel)s?|romance|thrillers?|"
+                          r"criticism and interpretation|poetry|comics?|graphic novels?)\b", re.I)
+
+
+# In a shop's snippet only plain statements count: the snippets of Goodreads' pages carry its menu
+# ("Fiction, Nonfiction, Romance..."), so a bare genre word there says nothing about the book.
+_A_STORY = re.compile(r"\b(?:a|an) (?:\w+ ){0,2}(?:novel|mystery|romance|thriller|memoir|biography|picture book)\b|"
+                      r"\b(?:cozy|murder) myster(?:y|ies)\b", re.I)
+
+
+def is_a_story(title: str | None, snippet: str | None, query: str = "") -> bool:
+    """A shop result for a novel or a biography: said in its title, or plainly in its snippet."""
+    if is_not_a_guide(title, query):
+        return True
+    found = _A_STORY.search(snippet or "")
+    return bool(found) and not any(w in query.lower() for w in re.findall(r"[a-z]+", found.group(0).lower())[-1:])
+
+
+def is_not_a_guide(text: str | None, query: str = "") -> bool:
+    """A novel, biography or children's book: about the subject's word, not a way to learn it."""
+    found = _NOT_A_GUIDE.search(text or "")
+    return bool(found) and found.group(0).lower() not in query.lower()
+
+
+def rating_note(result: dict) -> str:
+    """The shop's reader rating that the search engine shows next to the result: " [rated 4.4 from 120 ratings]"."""
+    rating, count = result.get("rating"), result.get("ratingCount")
+    if not isinstance(rating, (int, float)) or not isinstance(count, int) or count <= 0:
+        return ""
+    return f" [rated {rating:g} from {count} ratings]"
+
+
 def subject_variants(query: str) -> list[str]:
     """The subject, then its last two words when it is longer: "male hair dresser" -> ["male hair dresser", "hair dresser"]."""
     subject = subject_of(query)
@@ -93,12 +128,18 @@ def names_subject(title: str, subject: str) -> bool:
 
 def shop_title(title: str | None) -> str | None:
     """A shop page's title without the shop: "Sand Art For Beginners: Jordan, Barry: 9798...: Amazon.com: Books"."""
-    title = re.sub(r"^Amazon\.[a-z.]+\s*:\s*", "", title or "", flags=re.I)  # "Amazon.com: X eBook : ..."
+    title = re.sub(r"^Amazon\.[a-z.]+\s*:\s*", "", title or "", flags=re.I)
+    title = re.sub(r"^Get a copy of\s+", "", title, flags=re.I)  # Goodreads' "get a copy" page  # "Amazon.com: X eBook : ..."
     title = re.split(r"\s+(?:eBook|Kindle Edition|Paperback|Hardcover)\b", title, maxsplit=1, flags=re.I)[0]
     title = re.split(r"\s*[:|-]\s*Amazon\.[a-z.]+\b", title, maxsplit=1, flags=re.I)[0]
     title = re.sub(r"(?:\s*:\s*(?:[\w.'-]+, [\w. '-]+|\d{9,13}[\dX]?))+$", "", title)  # ": Jordan, Barry: 979..."
     title = re.sub(r"\s+by [^|]{2,60}\|\s*Goodreads$", "", title, flags=re.I)
     return _page_title(title)
+
+
+def _readers(doc: dict) -> tuple[int, int]:
+    """How widely read an Open Library book is: people who logged it, rated it, and how many editions."""
+    return (doc.get("readinglog_count") or 0) + 10 * (doc.get("ratings_count") or 0), doc.get("edition_count") or 0
 
 
 class ResourceSearchSource(WebSearchSource):
@@ -142,7 +183,8 @@ class ResourceSearchSource(WebSearchSource):
         return list(found.values())
 
     async def _open_library(self, subject: str) -> list[RawMention]:
-        params = {"q": subject, "limit": 20, "fields": "key,title,subtitle,author_name,first_publish_year"}
+        params = {"q": subject, "limit": 40, "fields": "key,title,subtitle,author_name,first_publish_year,subject,"
+                                                     "readinglog_count,ratings_count,edition_count"}
 
         async def call() -> dict:
             response = await self.client.get(OPEN_LIBRARY_URL, params=params, timeout=OPEN_LIBRARY_TIMEOUT_S)
@@ -152,18 +194,24 @@ class ResourceSearchSource(WebSearchSource):
         data = await (cached_fetch(self.cache, "openlibrary_search", params, call, ttl_seconds=CACHE_TTL_S)
                       if self.cache else call())
         out = []
-        for doc in data["docs"]:
+        # The books most people read first: a library's best match for a word is often an obscure book
+        # nobody rated, and a well-read book is both the safer pick and the one its card has numbers for.
+        for doc in sorted(data["docs"], key=_readers, reverse=True):
             title = " ".join(filter(None, [doc.get("title"), doc.get("subtitle")]))
             if not str(doc.get("key", "")).startswith("/works/") or not names_subject(title, subject):
                 continue
             if is_blank_book(title, subject):
+                continue
+            subjects = [str(x) for x in (doc.get("subject") or [])[:12]]
+            if is_not_a_guide(" ".join([title, *subjects]), subject):
                 continue
             authors = ", ".join((doc.get("author_name") or [])[:2])
             out.append(RawMention(
                 video_id=f"book:openlibrary.org{doc['key']}", source=self.name, site="openlibrary.org",
                 tier=Tier.SEARCH, url=f"https://openlibrary.org{doc['key']}",
                 text_snippet=f"[{doc.get('title')}] {title}" + (f" by {authors}" if authors else "")
-                             + (f" ({doc['first_publish_year']})" if doc.get("first_publish_year") else ""),
+                             + (f" ({doc['first_publish_year']})" if doc.get("first_publish_year") else "")
+                             + (f". About: {', '.join(subjects[:5])}" if subjects else ""),
                 title=doc.get("title"),
             ))
             if len(out) >= MAX_BOOKS:
@@ -189,11 +237,12 @@ class ResourceSearchSource(WebSearchSource):
             if found is None or found.kind not in ("book", "course"):
                 log.info("resourcesearch: skipped %s (not one book or course)", r["url"])
                 continue  # a search page, a category, an author page
-            if found.kind == "book" and is_blank_book(r["title"], q):
+            if found.kind == "book" and (is_blank_book(r["title"], q) or is_a_story(r["title"], r["snippet"], q)):
+                log.info("resourcesearch: skipped %s (not a book to learn from)", r["url"])
                 continue
             out.append(RawMention(
                 video_id=found.id, source=self.name, site="web search", tier=Tier.SEARCH, url=r["url"],
-                text_snippet=f"[{r['title']}] {r['snippet']}"[:SNIPPET_CHARS],
+                text_snippet=(f"[{r['title']}] {r['snippet']}"[:SNIPPET_CHARS] + rating_note(r)),
                 title=shop_title(r["title"]) or found.title,
             ))
         return out
