@@ -287,11 +287,7 @@ async def find_videos(
         relevance[item_id] = 0.0
     lap("comments_and_captions")
 
-    # Where nothing states a level, the model's guess from the title and summary (levels.py rule 2).
-    model = get_embedder() if embedder is True else embedder
-    level_texts = {i: ". ".join([videos[i].title or ""] + [b.get("text", "") for b in (videos[i].summary or [])])
-                   for i in ids if videos[i].title and relevance.get(i, 0) > 0 and not mixed_title(videos[i].title)}
-    guessed = await asyncio.to_thread(guess_levels, level_texts, model) if model is not None else {}
+    guessed = await _guess_levels(videos, ids, relevance, embedder)
 
     ranked = rank(
         relevance,
@@ -333,6 +329,17 @@ async def find_videos(
     return page
 
 
+async def _guess_levels(videos: dict[str, Video], ids: list[str], relevance: dict[str, float],
+                        embedder: Embedder | None | bool) -> dict[str, str]:
+    """Where nothing states a level, the model's guess from the title and summary (levels.py rule 2)."""
+    model = await asyncio.to_thread(get_embedder) if embedder is True else embedder
+    if model is None:
+        return {}
+    texts = {i: ". ".join([videos[i].title or ""] + [b.get("text", "") for b in (videos[i].summary or [])])
+             for i in ids if videos[i].title and relevance.get(i, 0) > 0 and not mixed_title(videos[i].title)}
+    return await asyncio.to_thread(guess_levels, texts, model)
+
+
 async def _send_preview(
     on_preview: Callable[[ResultsPage], Awaitable[None]],
     session: Session,
@@ -372,6 +379,8 @@ async def _send_preview(
         lecture_ids = {i for i in ids if from_lecture_list(urls.get(i, []))}
         relevance = apply_quality(query_fixed, apply_build_intent(query_fixed, dict(zip(ids, scores)), meta), meta,
                                   lecture_ids)
+        # The same level guesses as the full list, so the levels don't jump from 0 to their counts later.
+        guessed = await _guess_levels(videos, ids, relevance, embedder)
         ranked = rank(
             relevance,
             [MentionIn(video_id=m.video_id, source=m.source, site=m.site, tier=m.tier, url=m.url,
@@ -383,6 +392,7 @@ async def _send_preview(
              for i, v in videos.items()},
             changes_fast=_changes_fast(topic.name),
             asked=asked_level(query_fixed),
+            guessed_levels=guessed,
         )[:MAX_RESULTS]
         cards = []
         for position, r in enumerate(ranked, start=1):
@@ -394,8 +404,8 @@ async def _send_preview(
                                warnings=r.warnings, jump_to_s=r.jump_to_s if kind_of(r.video_id) == "video" else None,
                                details=r.details)
             card = _card(row, video)
-            if video.level is None or r.level != "unclear":
-                card["level"] = r.level
+            if r.level != "unclear" or video.level is None:
+                card["level"] = r.level  # stated or guessed, as the full list decides it
             cards.append(card)
         page = ResultsPage(0, query, query_fixed, topic.name, False, cards, [], final=False,
                            asked_level=asked_level(query_fixed),

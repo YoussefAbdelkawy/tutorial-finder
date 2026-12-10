@@ -400,3 +400,21 @@ def test_level_found_on_a_new_video_reaches_the_card(env, monkeypatch):
     body = client.get("/api/search", params={"q": "how to undo a git commit"}).json()
     git = next(r for r in body["results"] if r["video_id"] == GIT)
     assert git["level"] == "beginner"
+
+
+def test_first_results_carry_the_same_level_guesses_as_the_full_list(stream, monkeypatch):
+    """Levels used to show 0 on the first results and jump to their counts when the full list came."""
+    from app.pipeline import results
+
+    class SameForAll:  # a stand-in model: every text matches the query
+        def encode(self, texts):
+            return [[1.0] for _ in texts]
+
+    client, fake, _, _ = stream
+    app.dependency_overrides[get_sources] = lambda: [fake, SlowWeb()]
+    app.dependency_overrides[get_relevance_embedder] = lambda: SameForAll()
+    monkeypatch.setattr(results, "guess_levels", lambda texts, model: {i: "beginner" for i in texts})
+    first, full = pages(client, "how to undo a git commit")
+    assert first["final"] is False
+    git = next(r for r in first["results"] if r["video_id"] == GIT)
+    assert git["level"] == "beginner" and git["level_basis"] == "guessed"
