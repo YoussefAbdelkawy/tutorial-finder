@@ -37,7 +37,7 @@ from app.book_info import add_book_info
 from app.channel_about import channel_about
 from app.comments import viewer_mentions
 from app.quality import apply_quality, from_lecture_list
-from app.ranker import MentionIn, VideoIn, rank
+from app.ranker import MIN_RELEVANCE, MentionIn, VideoIn, rank
 from app.relevance import Embedder, get_embedder, keyword_relevance, score_videos, video_text
 from app.sources.base import RawMention, Source
 from app.transcripts import find_moments
@@ -211,6 +211,14 @@ async def find_videos(
         timings[step] = round(now - clock, 2)
         clock = now
 
+    async def timed(step: str, work: Awaitable):
+        """Run one of the parallel parts, noting how long it took (shown in the search's timings log)."""
+        started = time.perf_counter()
+        try:
+            return await work
+        finally:
+            timings[step] = round(time.perf_counter() - started, 2)
+
     preview: asyncio.Future | None = None
 
     def early(raw: list[RawMention]) -> None:
@@ -254,6 +262,7 @@ async def find_videos(
             vote=verdict, reason=reason, model=model,
         ))
 
+    lap("votes")
     snippets: dict[str, list[str]] = {}
     for m in mentions:
         snippets.setdefault(m.video_id, []).append(m.text_snippet or "")
@@ -271,7 +280,9 @@ async def find_videos(
     # What viewers say in the comments of the best matches (the only signal most everyday topics have),
     # and, at the same time, the moment in the captions of the best matches nobody linked a time for.
     # Both wait on YouTube, so running them together costs the slower one instead of the sum.
-    best = sorted((i for i in ids if kind_of(i) == "video" and videos[i].status == "ok"), key=lambda i: -relevance.get(i, 0))
+    # Videos below the relevance cut are dropped by the ranking anyway: reading their comments is wasted time.
+    best = sorted((i for i in ids if kind_of(i) == "video" and videos[i].status == "ok"
+                   and relevance.get(i, 0) >= MIN_RELEVANCE), key=lambda i: -relevance.get(i, 0))
     if early_comments is not None:
         await early_comments  # comments the preview started reading: now saved, so the call below reuses them
     comments_read: dict[str, int] = {}
@@ -289,8 +300,9 @@ async def find_videos(
                                          [i for i in ids if kind_of(i) == "repo" and relevance.get(i, 0) > 0])
     # Book details wait on Google Books / Open Library, so they run alongside the comments too.
     books_task = _book_details(session, client, settings, videos, relevance, search)
-    viewers, moments, about, wrong_language, _ = await asyncio.gather(comments_task, captions_task, about_task,
-                                                                      language_task, books_task)
+    viewers, moments, about, wrong_language, _ = await asyncio.gather(
+        timed("·comments", comments_task), timed("·captions", captions_task), timed("·channels", about_task),
+        timed("·repo_languages", language_task), timed("·books", books_task))
     for item_id in wrong_language:
         relevance[item_id] = 0.0
     lap("comments_and_captions")

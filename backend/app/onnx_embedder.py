@@ -91,6 +91,11 @@ class OnnxEmbedder:
     def encode(self, texts: list[str]) -> Sequence[Sequence[float]]:
         import numpy as np
 
+        # Texts of similar length go in the same batch: each batch is padded to its longest text, so a
+        # one-line comment next to a long story would cost as much as the story. Same vectors, less work
+        # (sentence-transformers does the same); the original order is restored at the end.
+        order = sorted(range(len(texts)), key=lambda i: len(texts[i]))
+        texts = [texts[i] for i in order]
         out: list[list[float]] = []
         for start in range(0, len(texts), BATCH):
             encodings = self.tokenizer.encode_batch(list(texts[start:start + BATCH]))
@@ -104,7 +109,10 @@ class OnnxEmbedder:
             mean = (tokens * weights).sum(axis=1) / np.clip(weights.sum(axis=1), 1e-9, None)
             mean /= np.clip(np.linalg.norm(mean, axis=1, keepdims=True), 1e-12, None)
             out.extend(mean.tolist())
-        return out
+        restored: list[list[float]] = [[]] * len(out)
+        for position, i in enumerate(order):
+            restored[i] = out[position]
+        return restored
 
 
 def _compare(name: str = "sentence-transformers/all-MiniLM-L6-v2") -> None:

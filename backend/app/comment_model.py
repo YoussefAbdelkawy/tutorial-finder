@@ -86,7 +86,8 @@ GROUPS = tuple(EXAMPLES)
 # Questions and requests are chat even when they mention "worked" or "understand".
 ASKING = re.compile(r"\?|^(?:how|why|what|can|could|does|do|is|will|would|should|where|which)\b|"
                     r"\b(?:please|pls|plz) (?:make|do|show|explain|help)|\bcan you\b|\bcould you\b", re.I)
-CHUNK = 256  # comments per model call, so the time budget is checked between calls
+WINDOW = 512  # comments sorted by length together (in ranking order, window by window)
+CHUNK = 64  # comments per model call: small, so the time budget is checked often and really holds
 
 
 class _Examples:
@@ -108,30 +109,37 @@ def _example_matrix(embedder):
 
 def classify(texts: list[str], embedder) -> list[str]:
     """'for' / 'none' per text."""
-    return classify_until(texts, embedder, None)[0]
+    return [v or "none" for v in classify_until(texts, embedder, None)[0]]
 
 
-def classify_until(texts: list[str], embedder, deadline: float | None) -> tuple[list[str], bool]:
+def classify_until(texts: list[str], embedder, deadline: float | None) -> tuple[list[str | None], bool]:
     """(votes, finished). Vectors are normalised, so one matrix product gives every cosine.
 
-    deadline (a time.monotonic() value) is checked between chunks; texts not reached stay
-    'none' and finished is False, so the caller doesn't save an unfinished answer.
+    deadline (a time.monotonic() value) is checked between chunks; texts not reached get None
+    and finished is False, so the caller can keep what was judged and carry on later.
     """
     if not texts or embedder is None:
         return ["none"] * len(texts), True
     import numpy as np
 
     examples, groups = _example_matrix(embedder)
-    votes: list[str] = []
-    for start in range(0, len(texts), CHUNK):
+    # Best matches first (the caller's order), but inside each WINDOW the short comments go first: a
+    # chunk of similar lengths needs no padding, so more comments get judged in the same time.
+    order = [i for w in range(0, len(texts), WINDOW)
+             for i in sorted(range(w, min(w + WINDOW, len(texts))), key=lambda i: len(texts[i]))]
+    texts_in_order = [texts[i] for i in order]
+    found: dict[int, str] = {}
+    finished = True
+    for start in range(0, len(texts_in_order), CHUNK):
         if deadline is not None and time.monotonic() > deadline:
-            return votes + ["none"] * (len(texts) - start), False
-        chunk = texts[start:start + CHUNK]
+            finished = False
+            break
+        chunk = texts_in_order[start:start + CHUNK]
         sims = np.asarray(embedder.encode(chunk), dtype=np.float32) @ examples.T
         best = np.stack([sims[:, groups == g].max(axis=1) for g in range(len(GROUPS))], axis=1)
-        order = np.argsort(-best, axis=1)
-        for text, row, ranked in zip(chunk, best, order):
+        ranks = np.argsort(-best, axis=1)
+        for position, text, row, ranked in zip(order[start:start + CHUNK], chunk, best, ranks):
             top, second = ranked[0], ranked[1]
             clear = row[top] >= MIN_SIMILARITY and row[top] - row[second] >= MARGIN
-            votes.append("for" if clear and GROUPS[top] == "for" and not ASKING.search(text) else "none")
-    return votes, True
+            found[position] = "for" if clear and GROUPS[top] == "for" and not ASKING.search(text) else "none"
+    return [found.get(i) for i in range(len(texts))], finished

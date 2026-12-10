@@ -50,7 +50,7 @@ def test_questions_and_requests_are_chat():
 def test_time_limit_keeps_what_was_judged_and_says_unfinished():
     texts = ["this helped, nailed it"] * 600
     votes, finished = classify_until(texts, FakeModel(), deadline=time.monotonic() - 1)
-    assert not finished and votes == ["none"] * 600
+    assert not finished and votes == [None] * 600  # not reached, so not saved as "none"
     votes, finished = classify_until(texts, FakeModel(), deadline=time.monotonic() + 60)
     assert finished and votes == ["for"] * 600
 
@@ -132,3 +132,28 @@ def test_comments_judged_once_are_not_judged_again(monkeypatch):
     again = asyncio.run(go(["aaaaaaaaaaa"]))
     assert len(judged) == 2  # nothing new to judge
     assert [(m.author, m.vote) for m in again] == [(m.author, m.vote) for m in first]
+
+
+def test_short_comments_are_judged_first_within_a_window_and_votes_stay_in_place():
+    texts = ["this helped, nailed it " * 20, "it helped"]
+    votes, finished = classify_until(texts, FakeModel(), deadline=None)
+    assert finished and len(votes) == 2 and votes == classify(texts, FakeModel())
+
+
+def test_a_run_cut_short_keeps_its_none_votes_so_the_next_run_carries_on(monkeypatch):
+    from app import comments
+
+    monkeypatch.setattr(comments, "_judged", {})
+    monkeypatch.setattr(comments, "MODEL_BUDGET_S", -1)  # out of time before the first chunk
+    page = {"items": [thread("y1", "my starter is bubbling after day five, so happy")]}
+
+    async def go():
+        handler = lambda request: httpx.Response(200, json=page)  # noqa: E731
+        async with httpx.AsyncClient(transport=httpx.MockTransport(handler)) as client:
+            return await viewer_mentions(None, client, "key", ["bbbbbbbbbbb"], embedder=FakeModel())
+
+    asyncio.run(go())
+    assert comments._judged == {}  # nothing reached: nothing remembered as "none"
+    monkeypatch.setattr(comments, "MODEL_BUDGET_S", 60)
+    asyncio.run(go())
+    assert "y1" in comments._judged

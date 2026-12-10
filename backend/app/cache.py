@@ -45,6 +45,24 @@ def cache_key(source: str, request: dict) -> str:
     return hashlib.sha256(raw.encode()).hexdigest()
 
 
+def cache_get(session: Session, source: str, request: dict) -> Any:
+    """The stored response for this request, or None (missing or expired)."""
+    key = cache_key(source, request)
+    row = session.scalar(select(ApiCache).where(ApiCache.key == key, ApiCache.expires_at > datetime.now(UTC)))
+    return row.response if row is not None else None
+
+
+def cache_put(session: Session, source: str, request: dict, response: Any, ttl_seconds: int) -> None:
+    """Store (or replace) the response for this request. A failure is logged, never raised."""
+    try:
+        session.merge(ApiCache(key=cache_key(source, request), source=source, response=without_nul(response),
+                               expires_at=datetime.now(UTC) + timedelta(seconds=ttl_seconds)))
+        session.commit()
+    except Exception as error:  # noqa: BLE001 - not caching is fine; breaking the search's session isn't
+        session.rollback()
+        log.warning("cache: couldn't save %s: %s", source, type(error).__name__)
+
+
 async def cached_fetch(
     session: Session,
     source: str,
