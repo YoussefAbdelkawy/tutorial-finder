@@ -206,12 +206,18 @@ function card(result) {
   const skip = new Set([type === "video" ? duration(result.duration_s) : null,
     result.comment_count != null ? views(result.comment_count, "comment") : null]);
   for (const text of facts(result)) if (!skip.has(text)) bits.push(text);
-  if (LEVELS.includes(result.level)) bits.push(result.level[0].toUpperCase() + result.level.slice(1));
+  const levelName = LEVELS.includes(result.level) ? result.level[0].toUpperCase() + result.level.slice(1) : "";
+  const guessed = result.level_basis === "guessed";
+  const levelAt = levelName ? bits.push(guessed ? `${levelName} (guess)` : levelName) - 1 : -1;
   if (result.has_captions) bits.push("Captions");
   bits.forEach((text, i) => {
     const span = document.createElement("span");
     span.textContent = text;
     if (i === 0) span.className = "from";
+    if (i === levelAt && result.level_reason) { // hover says why it has this level
+      span.className = "level";
+      span.title = result.level_reason;
+    }
     meta.append(span);
   });
 
@@ -236,6 +242,12 @@ function card(result) {
   } else quote.remove();
 
   const body = node.querySelector(".more-body");
+  if (levelName && result.level_reason) { // why the level, also for phones where hover doesn't work
+    const reason = document.createElement("p");
+    reason.className = "level-reason";
+    reason.textContent = result.level_reason;
+    body.append(heading(guessed ? `Why it's probably ${result.level}` : `Why it's ${result.level}`), reason);
+  }
   const bullets = document.createElement("ul");
   bullets.className = "points";
   for (const point of result.summary || []) {
@@ -255,8 +267,21 @@ function card(result) {
   const chapters = (result.summary || []).some((p) => p.at != null) && type === "video";
   const covers = chapters ? "Chapters you can jump to" : type === "video" ? "What you'll learn in this video" : "What it covers";
   if (bullets.childElementCount) body.append(heading(covers), bullets);
-  // Everything else people said, complaints included.
-  const others = [...rest.map((q) => ({ ...q, tone: "for" })), ...(result.more_quotes || [])];
+  // The people who had problems with it, together, so both sides sit next to each other.
+  // A complaint already shown as a warning above isn't repeated.
+  const key = (q) => `${q.url}\n${q.text}`;
+  const shownWarnings = new Set((result.warnings || []).map(key));
+  const problems = (result.problems || []).filter((q) => !shownWarnings.has(key(q)));
+  if (problems.length) {
+    const ul = document.createElement("ul");
+    ul.className = "said";
+    problems.forEach((q) => ul.append(said(q, "problem")));
+    body.append(heading(`Had problems (${problems.length})`), ul);
+  }
+  // Everything else people said, complaints not listed above included.
+  const listed = new Set([...shownWarnings, ...problems.map(key)]);
+  const others = [...rest.map((q) => ({ ...q, tone: "for" })), ...(result.more_quotes || [])]
+    .filter((q) => !listed.has(key(q)));
   if (others.length) {
     const against = others.filter((q) => q.tone === "against").length;
     const ul = document.createElement("ul");
@@ -267,8 +292,17 @@ function card(result) {
   const more = node.querySelector(".more");
   if (!body.childElementCount) more.remove();
   else {
-    const comments = others.length ? `${others.length} more comment${others.length === 1 ? "" : "s"}` : "";
-    more.querySelector("summary").textContent = bullets.childElementCount ? (comments ? `What you'll learn and ${comments}` : "What you'll learn") : comments;
+    // Name what's inside: "What you'll learn, 2 problems and 3 more comments".
+    const parts = [];
+    if (bullets.childElementCount) parts.push("What you'll learn");
+    if (problems.length) parts.push(`${problems.length} problem${problems.length === 1 ? "" : "s"}`);
+    if (others.length) parts.push(`${others.length} more comment${others.length === 1 ? "" : "s"}`);
+    if (!parts.length) { // only the level's reason inside: the summary already says what it is
+      parts.push(`Why it's ${guessed ? "probably " : ""}${result.level}`);
+      body.querySelector("h3")?.remove();
+    }
+    const label = parts.length > 1 ? `${parts.slice(0, -1).join(", ")} and ${parts.at(-1)}` : parts[0];
+    more.querySelector("summary").textContent = label[0].toUpperCase() + label.slice(1);
   }
   return node;
 }
