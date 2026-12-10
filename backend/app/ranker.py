@@ -43,7 +43,7 @@ from collections.abc import Iterable
 from dataclasses import dataclass, field, replace
 from datetime import UTC, datetime
 
-from app.levels import detect_level, level_boost
+from app.levels import GUESS_REASON, explain_level, level_boost
 from app.ownership import is_own_site, is_self_promotion  # noqa: F401 - is_own_site re-exported for tests
 from app.sources.base import Tier
 
@@ -60,6 +60,7 @@ MIN_RELEVANCE = 0.35  # below this the video is about something else
 RELATIVE_RELEVANCE = 0.5  # and below this share of the best match, it's a weak match next to real ones
 MAX_QUOTES = 2
 MAX_WARNINGS = 2
+MAX_PROBLEMS = 3  # complaints listed on a card under "Had problems"
 MORE_QUOTES = 8
 BIG_PAGE = 20  # a page or list that links more items than this in one search...
 BIG_PAGE_WEIGHT = 0.4  # ...vouches for each one less: one line among hundreds isn't a strong pick  # quotes past the first few, behind "more of what people said" on the card
@@ -336,6 +337,10 @@ def rank(
                 for m in sorted(critics + viewer_critics, key=lambda m: m.tier) + best_first
                 if m.text.strip() and _quote(m)["url"] not in shown]
         more = list({q["url"]: q for q in more}.values())[:MORE_QUOTES]
+        # Every complaint, one unhappy viewer included, so a card can show both sides next to each other.
+        problems = list({q["url"]: q for q in (_quote(m) for m in sorted(
+            critics + viewer_critics, key=lambda m: (m.tier != Tier.VIEWER, -(m.upvotes or 0))) if m.text.strip())
+        }.values())[:MAX_PROBLEMS]
         viewers_for = sum(1 for m in fans if m.tier == Tier.VIEWER and m.vote == "for")
         agree = sum(m.upvotes or 0 for m in fans if m.tier == Tier.VIEWER and m.vote == "for")
         read = sum((comments_read or {}).get(g, 0) for g in group) or None
@@ -349,11 +354,13 @@ def rank(
         thin = len(people) == 1 and all(
             (m.vote == "none" or m.source in LIST_SOURCES) and m.tier != Tier.VIEWER and Tier(m.tier).recommends
             for m in people.values())
-        level = (levels or {}).get(vid) or detect_level(video.title if video else None, [m.text for m in ms],
-                                                        video.summary if video else ())
+        level, level_reason = explain_level(video.title if video else None, [m.text for m in ms],
+                                            video.summary if video else ())
+        if (levels or {}).get(vid):  # Claude mode's judgement
+            level, level_reason = levels[vid], "Judged by Claude from the title and description"
         level_basis = "stated" if level != "unclear" else None
         if level == "unclear" and (guessed_levels or {}).get(vid):
-            level, level_basis = guessed_levels[vid], "guessed"
+            level, level_basis, level_reason = guessed_levels[vid], "guessed", GUESS_REASON
         score = (rel ** RELEVANCE_POWER * trust_boost(trust) * popularity(views, most_views)
                  * level_boost(asked, level)
                  * (THIN_EVIDENCE if thin else 1.0)
@@ -381,6 +388,9 @@ def rank(
                 details={"viewers": {"for": viewers_for, "against": len(viewer_critics), "read": read,
                                      "likes": agree},
                          "level_basis": level_basis,
+                         "level": level,
+                         "level_reason": level_reason,
+                         "problems": problems,
                          "more_quotes": more},
             )
         )

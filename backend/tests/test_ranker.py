@@ -127,7 +127,16 @@ def test_why_line_quotes_and_sites():
 
 def test_level_comes_from_title_and_mentions():
     videos = {"a": VideoIn("a", title="Python crash course for beginners")}
-    assert rank({"a": 0.9}, [m("a")], videos, now=NOW)[0].level == "beginner"
+    (r,) = rank({"a": 0.9}, [m("a")], videos, now=NOW)
+    assert r.level == "beginner" and r.details["level"] == "beginner"
+    assert r.details["level_reason"] == 'The title says "for beginners"'
+
+
+def test_a_guessed_level_says_so():
+    (r,) = rank({"a": 0.9}, [m("a")], {"a": VideoIn("a", title="Sourdough at home")}, now=NOW,
+                guessed_levels={"a": "beginner"})
+    assert r.details["level"] == "beginner" and r.details["level_basis"] == "guessed"
+    assert r.details["level_reason"].startswith("A guess by the local model")
 
 
 def test_trust_boost_direction():
@@ -285,6 +294,7 @@ def test_viewer_counts_say_how_many_comments_were_read_and_list_every_complaint(
     more = r.details["more_quotes"]
     assert more[0]["tone"] == "against" and "didn't work" in more[0]["text"]  # ...but it isn't hidden either
     assert len(more) == 7  # 8 fans minus the 2 shown as quotes, plus the complaint, capped at MORE_QUOTES
+    assert [p["text"] for p in r.details["problems"]] == ["didn't work for me, too runny"]  # shown beside the praise
 
 
 def test_one_line_on_a_huge_list_counts_less_than_on_a_short_one():
