@@ -158,6 +158,15 @@ button { touch-action: manipulation; }
 .clear { min-height: 2.5rem; padding: 0 .5rem; border: 0; background: transparent; color: var(--accent); font-weight: 700; font-size: .9375rem; cursor: pointer; }
 .clear:hover { text-decoration: underline; text-underline-offset: 3px; }
 
+/* Still searching: one clear box above the first results. */
+.progress { margin: 0 0 1rem; padding: 1rem 1.25rem; border-radius: 16px; background: var(--surface); border: 1px solid var(--line); box-shadow: var(--shadow); }
+.progress-head { display: flex; align-items: center; gap: .6rem; margin: 0; font-size: 1.0625rem; }
+.progress-text { margin: .35rem 0 .8rem; color: var(--muted); font-size: .9375rem; text-wrap: pretty; }
+.progress-bar { height: .4rem; border-radius: 999px; background: var(--sunken); overflow: hidden; }
+.progress-bar span { display: block; height: 100%; width: 0; border-radius: inherit; background: var(--accent); }
+.spinner { width: 1.1rem; height: 1.1rem; flex: none; border-radius: 50%; border: 2px solid var(--line); border-top-color: var(--accent); animation: spin .8s linear infinite; }
+@keyframes spin { to { transform: rotate(360deg); } }
+
 .statusbar { display: flex; flex-wrap: wrap; align-items: baseline; gap: .25rem 1rem; margin: 1rem 0 .75rem; }
 .status { color: var(--muted); font-size: .9375rem; min-height: 1.5rem; }
 .status.error { color: var(--warn); font-weight: 700; }
@@ -193,6 +202,15 @@ button { touch-action: manipulation; }
 .why { display: flex; gap: .4rem; align-items: flex-start; margin: .6rem 0 0; color: var(--trust); font-weight: 700; font-size: .9375rem; overflow-wrap: anywhere; }
 .why .icon { margin-top: .2em; }
 .why.weak { color: var(--muted); font-weight: 400; }
+
+/* Good vs bad among the comments read. */
+.balance { display: grid; grid-template-columns: 5rem minmax(0, 1fr); align-items: center; gap: .3rem .6rem; margin: .5rem 0 0; font-size: .875rem; color: var(--muted); }
+.balance-bar { height: .45rem; border-radius: 999px; background: linear-gradient(90deg, var(--trust) var(--good), var(--warn) var(--good)); }
+.balance .up { color: var(--trust); }
+.balance .down { color: var(--warn); }
+.balance .none { font-weight: 400; }
+.complaint { grid-column: 2; margin: 0; overflow-wrap: anywhere; }
+.complaint q { color: var(--ink); }
 
 .warnings { list-style: none; margin: .5rem 0 0; padding: 0; display: grid; gap: .3rem; }
 .warning { font-size: .9rem; color: var(--muted); overflow-wrap: anywhere; }
