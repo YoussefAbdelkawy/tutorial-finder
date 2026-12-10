@@ -75,7 +75,7 @@ def is_blank_book(title: str | None, query: str = "") -> bool:
 
 # A story or a life, not a book to learn from: "Who was Claude Monet?" (Juvenile, Biography) for "how to use
 # claude", "Lava Cake and Lies" (a cozy mystery) for "how to make a molten cake". Kept when the query asks for one.
-_NOT_A_GUIDE = re.compile(r"\b(fiction|novels?|biograph(?:y|ies)|autobiograph(?:y|ies)|memoirs?|juvenile|"
+_NOT_A_GUIDE = re.compile(r"(?<![-\w])(?<!non )(fiction|novels?|biograph(?:y|ies)|autobiograph(?:y|ies)|memoirs?|juvenile|"
                           r"children's|picture books?|(?:cozy|murder) myster(?:y|ies)|mystery (?:book|series|novel)s?|romance|thrillers?|"
                           r"criticism and interpretation|poetry|comics?|graphic novels?)\b", re.I)
 
@@ -114,7 +114,8 @@ def names_subject(title: str, subject: str) -> bool:
 
 def shop_title(title: str | None) -> str | None:
     """A shop page's title without the shop: "Sand Art For Beginners: Jordan, Barry: 9798...: Amazon.com: Books"."""
-    title = re.sub(r"^Amazon\.[a-z.]+\s*:\s*", "", title or "", flags=re.I)  # "Amazon.com: X eBook : ..."
+    title = re.sub(r"^Amazon\.[a-z.]+\s*:\s*", "", title or "", flags=re.I)
+    title = re.sub(r"^Get a copy of\s+", "", title, flags=re.I)  # Goodreads' "get a copy" page  # "Amazon.com: X eBook : ..."
     title = re.split(r"\s+(?:eBook|Kindle Edition|Paperback|Hardcover)\b", title, maxsplit=1, flags=re.I)[0]
     title = re.split(r"\s*[:|-]\s*Amazon\.[a-z.]+\b", title, maxsplit=1, flags=re.I)[0]
     title = re.sub(r"(?:\s*:\s*(?:[\w.'-]+, [\w. '-]+|\d{9,13}[\dX]?))+$", "", title)  # ": Jordan, Barry: 979..."

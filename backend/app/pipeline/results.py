@@ -76,7 +76,7 @@ def top_with_every_kind(ranked: list, limit: int = MAX_RESULTS, per_kind: int = 
     return [r for r in ranked if id(r) in keep]
 
 SENSE_VIDEOS = 8  # the best videos whose titles show which sense of the query is meant
-SENSE_MIN = 0.35  # a book or course less like those videos than this is about another sense of the word
+SENSE_MIN = 0.40  # a book or course less like those videos than this is about another sense of the word
 
 
 def drop_other_senses(relevance: dict[str, float], videos: dict[str, Video], texts: dict[str, str],
@@ -85,6 +85,7 @@ def drop_other_senses(relevance: dict[str, float], videos: dict[str, Video], tex
 
     "how to use claude": the videos are about Claude the AI, a library search also finds "Who was Claude
     Monet?". The book names the word, so it scored as relevant; next to the videos' titles it is not.
+    Seen live: the Monet books scored 0.31 and 0.37 against Claude AI videos, a Claude Code book 0.42.
     """
     top = sorted((i for i in relevance if kind_of(i) == "video" and videos.get(i) is not None and videos[i].title
                   and relevance[i] >= MIN_RELEVANCE), key=lambda i: -relevance[i])[:SENSE_VIDEOS]

@@ -56,6 +56,12 @@ def test_novels_and_biographies_are_not_guides_unless_asked():
     assert is_not_a_guide("Lava Cake and Lies (A Cozy Mystery Book 3)", "molten cake book")
     assert not is_not_a_guide("The Molten Cake Cookbook", "molten cake book")
     assert not is_not_a_guide("Writing Fiction: A Guide", "how to write fiction")
+    assert not is_not_a_guide("Mastering Claude AI. Genres: Non-fiction, Nonfiction, Technology", "claude book")
+
+
+def test_goodreads_get_a_copy_title_is_cleaned():
+    from app.sources.resourcesearch import shop_title
+    assert shop_title("Get a copy of Mastering Claude AI") == "Mastering Claude AI"
 
 
 def test_shop_rating_fills_a_book_the_libraries_dont_rate():
