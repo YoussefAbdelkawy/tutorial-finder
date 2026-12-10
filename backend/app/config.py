@@ -24,6 +24,9 @@ class Settings(BaseSettings):
 
     ai_mode: str = "local"
     relevance_model: str = "sentence-transformers/all-MiniLM-L6-v2"  # "" = keyword matching only
+    # "auto": sentence-transformers if installed, else onnxruntime (requirements-onnx.txt). Or "onnx".
+    relevance_engine: str = "auto"
+    model_cache_dir: str = ""  # where the ONNX model files go; "" = backend/.models
     anthropic_api_key: str = ""
 
     cache_ttl_seconds: int = 86400

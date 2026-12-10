@@ -200,7 +200,12 @@ python -m pip install -r requirements-ml.txt
 python -m app.relevance "blender donut" "Blender donut tutorial" "Easy donuts recipe"
 ```
 
-Without it, relevance falls back to keyword matching, which still works but
+No room for PyTorch (the public site on Vercel)? `requirements-onnx.txt` runs
+the same model with onnxruntime, about 60 MB instead of 700 MB. The app picks it
+by itself when sentence-transformers isn't installed. `python -m app.onnx_embedder`
+compares the two (needs both installed).
+
+Without either, relevance falls back to keyword matching, which still works but
 understands less (it can't tell that "undo a commit" and "git reset" are related).
 
 ### Claude mode (optional, off by default)
