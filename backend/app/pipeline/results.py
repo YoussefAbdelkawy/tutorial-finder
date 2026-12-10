@@ -50,6 +50,29 @@ from app.youtube_meta import decode_text, fetch_metadata, is_watchable
 log = logging.getLogger(__name__)
 
 MAX_RESULTS = 30
+MIN_PER_KIND = 3  # each of books, courses, articles and repos keeps this many places, when found
+
+
+def top_with_every_kind(ranked: list, limit: int = MAX_RESULTS, per_kind: int = MIN_PER_KIND) -> list:
+    """The best `limit` results, but a type that was found never disappears behind the cap.
+
+    Videos are the most plentiful, so 30 places could all go to videos and articles and the
+    Courses tab would say 0 though courses were found. Each other type keeps its best
+    `per_kind` (or fewer, if fewer were found); the lowest-ranked videos make room. Order is kept.
+    """
+    if len(ranked) <= limit:
+        return list(ranked)
+    kind = lambda r: kind_of(r.video_id)  # noqa: E731
+    reserved = []
+    for k in ("book", "course", "article", "repo"):
+        reserved += [r for r in ranked if kind(r) == k][:per_kind]
+    keep = {id(r) for r in reserved}
+    for r in ranked:  # then the rest, best first, until the list is full
+        if len(keep) >= limit:
+            break
+        keep.add(id(r))
+    return [r for r in ranked if id(r) in keep]
+
 COMMENT_CANDIDATES = 20  # read the comments of this many best matches (1 YouTube quota unit each)
 TRANSCRIPT_CANDIDATES = 5  # look inside the captions of this many best matches (fetched in parallel)
 
@@ -323,7 +346,8 @@ async def find_videos(
         comments_read=comments_read,
         asked=asked_level(query_fixed),
         guessed_levels=guessed,
-    )[:MAX_RESULTS]
+    )
+    ranked = top_with_every_kind(ranked)
     for r in ranked:
         if not r.jump_to_s and r.video_id in moments:
             r.jump_to_s = moments[r.video_id]  # nobody linked a time: the moment found in the captions
@@ -426,7 +450,8 @@ async def _send_preview(
             changes_fast=_changes_fast(topic.name),
             asked=asked_level(query_fixed),
             guessed_levels=guessed,
-        )[:MAX_RESULTS]
+        )
+        ranked = top_with_every_kind(ranked)
         cards = []
         for position, r in enumerate(ranked, start=1):
             video = videos[r.video_id]

@@ -105,7 +105,8 @@ def test_a_short_subject_is_searched_once():
         return httpx.Response(200, json={"results": []})
 
     run(Settings(tavily_api_key="k"), handler)
-    assert sorted(asked) == ["api.tavily.com"] * 3 + ["openlibrary.org"]  # books, courses, articles
+    # books, courses (the second group of course sites too, since the first found none), articles
+    assert sorted(asked) == ["api.tavily.com"] * 4 + ["openlibrary.org"]
 
 
 def test_blank_books_are_left_out_unless_asked_for():

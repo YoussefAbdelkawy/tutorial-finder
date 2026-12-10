@@ -49,8 +49,11 @@ ENOUGH = 3  # fewer than this from one step: try again with the shorter subject
 SNIPPET_CHARS = 500
 CACHE_TTL_S = 7 * 24 * 3600
 BOOK_SHOPS = ("amazon.com", "goodreads.com", "barnesandnoble.com", "bookshop.org")
-COURSE_SITES = ("udemy.com", "coursera.org", "skillshare.com", "domestika.org", "edx.org", "classcentral.com",
-                "masterclass.com", "khanacademy.org", "futurelearn.com")
+# Course sites in small groups: one search naming all nine sites came back empty (the search engine
+# gives up on long site: OR lists), so the big course shops go first and the rest only when needed.
+COURSE_SITE_GROUPS = (("udemy.com", "coursera.org", "skillshare.com", "domestika.org"),
+                      ("edx.org", "classcentral.com", "masterclass.com", "futurelearn.com", "khanacademy.org"))
+COURSE_SITES = tuple(site for group in COURSE_SITE_GROUPS for site in group)
 
 
 def subject_of(query: str) -> str:
@@ -112,7 +115,7 @@ class ResourceSearchSource(WebSearchSource):
         jobs = [self._until_enough(self._open_library, subjects)]
         if self.provider is not None:
             jobs += [self._until_enough(lambda s: self._shops(f"{s} book", BOOK_SHOPS), subjects),
-                     self._until_enough(lambda s: self._shops(f"{s} online course", COURSE_SITES), subjects),
+                     self._courses(subjects),
                      self._articles(query)]
         batches = await asyncio.gather(*jobs, return_exceptions=True)
         mentions, seen = [], set()
@@ -167,8 +170,19 @@ class ResourceSearchSource(WebSearchSource):
                 break
         return out
 
+    async def _courses(self, subjects: list[str]) -> list[RawMention]:
+        """Each group of course sites in turn (each subject within it), until ENOUGH courses are found."""
+        found: dict[str, RawMention] = {}
+        for group in COURSE_SITE_GROUPS:
+            for m in await self._until_enough(lambda s, g=group: self._shops(f"{s} online course", g), subjects):
+                found.setdefault(m.video_id, m)
+            if len(found) >= ENOUGH:
+                break
+        return list(found.values())
+
     async def _shops(self, q: str, sites: tuple[str, ...]) -> list[RawMention]:
         results = await self._search_web(q, max_results=MAX_SHOP_RESULTS, only=sites)
+        log.info("resourcesearch: %d results for %r: %s", len(results), q, [r["url"] for r in results][:10])
         out = []
         for r in results:
             found = classify(r["url"])
