@@ -49,7 +49,7 @@ const SKELETONS = 4;
 // The big "still searching" box: what is on screen already and what is still being looked for.
 // The bar fills over about EXPECTED_S seconds and stops at 90% until the full list arrives.
 const progress = document.getElementById("progress");
-const EXPECTED_S = 20;
+const EXPECTED_S = 14;
 const STILL = { book: "books", course: "courses", article: "articles", repo: "GitHub repos" };
 
 function showProgress(results) {
@@ -70,7 +70,7 @@ function showProgress(results) {
   const looking = [...missing, "what people say in YouTube comments", "the best order for everything"];
   progress.querySelector(".progress-text").textContent =
     `Still looking for ${looking.slice(0, -1).join(", ")} and ${looking.at(-1)}. ` +
-    "The list below will grow and may reorder. This usually takes 15 to 25 seconds.";
+    "The list below will grow and may reorder. This usually takes 10 to 20 seconds.";
   if (first) {
     bar.style.transition = "none";
     bar.style.width = "4%";
@@ -641,6 +641,7 @@ form.addEventListener("submit", (event) => {
   hint.textContent = HINT;
   hint.classList.remove("error");
   input.blur(); // closes the phone keyboard so the results are visible
+  remember(query);
   search(query);
 });
 
@@ -662,11 +663,51 @@ matchMedia("(prefers-color-scheme: dark)").addEventListener("change", showTheme)
 showTheme();
 
 // The example searches under the box fill it in and run.
-document.querySelectorAll(".try").forEach((example) => {
+function runOnClick(example) {
   example.addEventListener("click", () => {
     input.value = example.textContent;
     form.requestSubmit();
   });
+}
+document.querySelectorAll(".try").forEach(runOnClick);
+
+// The person's last few searches, on this browser only, under the examples on the start page.
+const RECENT_KEY = "recent";
+const RECENT_MAX = 4;
+function recentSearches() {
+  try { return JSON.parse(localStorage.getItem(RECENT_KEY)) || []; } catch { return []; }
+}
+function remember(query) {
+  const q = query.trim();
+  const list = [q, ...recentSearches().filter((r) => r.toLowerCase() !== q.toLowerCase())].slice(0, RECENT_MAX);
+  try { localStorage.setItem(RECENT_KEY, JSON.stringify(list)); } catch { /* private mode */ }
+  showRecent();
+}
+function showRecent() {
+  const box = document.getElementById("recent");
+  const list = recentSearches();
+  box.hidden = !list.length;
+  const label = document.createElement("span");
+  label.className = "recent-label";
+  label.textContent = "Recent:";
+  box.replaceChildren(label, ...list.map((q) => {
+    const b = document.createElement("button");
+    b.type = "button";
+    b.className = "try";
+    b.textContent = q;
+    runOnClick(b);
+    return b;
+  }));
+}
+showRecent();
+
+// "/" jumps to the search box from anywhere on the page (unless typing in a field already).
+document.addEventListener("keydown", (event) => {
+  if (event.key !== "/" || event.ctrlKey || event.metaKey || event.altKey) return;
+  if (event.target.closest?.("input, textarea, select, [contenteditable]")) return;
+  event.preventDefault();
+  input.focus();
+  input.select();
 });
 
 window.addEventListener("popstate", (event) => {
