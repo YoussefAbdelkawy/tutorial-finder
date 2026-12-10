@@ -124,7 +124,7 @@ def subject_variants(query: str) -> list[str]:
 
 def names_subject(title: str, subject: str) -> bool:
     """True when the title has most of the subject's words, or all of them run together ("Hairdresser")."""
-    wanted = query_words(subject)
+    wanted = core_words(subject)  # "build rag app": a RAG course names RAG, not building an app
     if not wanted:
         return False
     if len(wanted & query_words(title)) >= TITLE_MATCH * len(wanted):

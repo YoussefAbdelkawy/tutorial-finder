@@ -24,3 +24,9 @@ def test_plain_subject_unchanged(monkeypatch):
     monkeypatch.setattr(results, "score_videos", lambda *a: (_ for _ in ()).throw(AssertionError("no call")))
     relevance = {"book:abc": 0.3}
     assert add_core_relevance("learn watercolor painting", relevance, {}, {"book:abc": "t"}, None) == relevance
+
+
+def test_course_names_the_core_subject():
+    from app.sources.resourcesearch import names_subject
+    assert names_subject("Retrieval Augmented Generation (RAG) | Coursera", "build rag app")
+    assert not names_subject("Build a Flashlight App", "build rag app")

@@ -129,7 +129,8 @@ def drop_other_senses(relevance: dict[str, float], videos: dict[str, Video], tex
         return relevance
     if scores is None:
         return relevance
-    bar = SENSE_ONE_WORD if len(subject_of(query).split()) == 1 else SENSE_MIN
+    one_word = len(subject_of(query).split()) == 1 or len(core_words(query)) == 1  # "build a rag app" is about "rag"
+    bar = SENSE_ONE_WORD if one_word else SENSE_MIN
     out = dict(relevance)
     for i, score in zip(checked, scores):
         title = videos[i].title if videos.get(i) is not None else None
