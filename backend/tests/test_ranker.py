@@ -360,3 +360,15 @@ def test_asked_level_reorders_and_a_guess_is_marked_as_one():
     by_id = {r.video_id: r for r in out}
     assert by_id["hard"].level == "advanced" and by_id["hard"].details["level_basis"] == "guessed"
     assert by_id["easy"].details["level_basis"] == "stated" and by_id["plain"].details["level_basis"] is None
+
+
+def test_confusing_is_a_problem_but_not_a_red_warning_while_didnt_work_is():
+    def viewer(i, text):
+        return m("v", author=f"p{i}", vote="against", tier=Tier.VIEWER, site="YouTube comments",
+                 source="youtube_comments", text=text)
+    mild = [viewer(1, "everything is true but also very confusing"), viewer(2, "a bit too fast and hard to follow")]
+    (r,) = rank({"v": 0.8}, mild, {"v": VideoIn("v", title="Lore")}, now=NOW, comments_read={"v": 100})
+    assert r.warnings == [] and len(r.details["problems"]) == 2  # shown calmly, not hidden
+    bad = [viewer(1, "this didn't work at all"), viewer(2, "outdated, the menu is gone now")]
+    (r,) = rank({"v": 0.8}, bad, {"v": VideoIn("v", title="Setup")}, now=NOW, comments_read={"v": 100})
+    assert len(r.warnings) == 2
