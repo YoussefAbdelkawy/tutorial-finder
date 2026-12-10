@@ -91,6 +91,7 @@ def test_a_shop_menu_of_genres_is_not_the_book_s_genre():
 def test_goodreads_get_a_copy_title_is_cleaned():
     from app.sources.resourcesearch import shop_title
     assert shop_title("Get a copy of Mastering Claude AI") == "Mastering Claude AI"
+    assert shop_title("Molten Cake Cookbook a book by Mhdi Ali") == "Molten Cake Cookbook"
 
 
 def test_shop_rating_fills_a_book_the_libraries_dont_rate():
