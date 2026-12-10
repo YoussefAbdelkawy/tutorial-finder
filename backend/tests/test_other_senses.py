@@ -32,6 +32,25 @@ def test_a_book_about_another_claude_is_dropped():
     assert out["vid00000000"] == 0.6  # videos are never touched
 
 
+def test_a_one_word_subject_needs_a_clear_match():
+    videos = {f"vid0000000{i}": video(t) for i, t in enumerate(
+        ["Claude AI tutorial", "Claude code tutorial", "Prompt Claude AI", "Claude AI for beginners"])}
+    videos["book:openlibrary.org/works/OL2W"] = video("Claude Monet")
+    relevance = {i: 0.6 for i in videos}
+    texts = {"book:openlibrary.org/works/OL2W": "Claude Monet"}
+    half = Half()
+    assert drop_other_senses(relevance, videos, texts, half, "how to use claude")["book:openlibrary.org/works/OL2W"] == 0.0
+    # the same middling score is enough when the subject is two words, which rarely mean two things
+    assert drop_other_senses(relevance, videos, texts, half, "learn claude painting")["book:openlibrary.org/works/OL2W"] == 0.6
+
+
+class Half:
+    """Each book scores 0.45 against the videos: between SENSE_MIN and SENSE_ONE_WORD."""
+
+    def encode(self, texts):
+        return [[0.45, (1 - 0.45 ** 2) ** 0.5] if "Monet" in t else [1.0, 0.0] for t in texts]
+
+
 def test_too_few_videos_to_tell_changes_nothing():
     videos = {"vid00000000": video("Claude AI tutorial"), "book:openlibrary.org/works/OL1W": video("Claude Monet")}
     relevance = {i: 0.6 for i in videos}

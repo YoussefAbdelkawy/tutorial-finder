@@ -243,6 +243,46 @@ _WHOLE_SITE_BOOKS = {
 }
 
 
+_COURSE_WORDS = frozenset("course courses class classes training trainings program programs programme workshop "
+                          "workshops masterclass bootcamp".split())
+_COURSE_SCHOOLS = ("skilljar.com", "teachable.com", "thinkific.com", "kajabi.com", "podia.com", "maven.com")
+
+
+def page_as_course(url: str) -> Resource | None:
+    """A web search result as one course on any site: /courses/watercolor-for-beginners, academy.x/p/claude-101.
+
+    classify() knows the big course shops; a plain search for "<subject> course" also finds the course
+    pages of schools, companies and creators (Anthropic's own courses, a pastry school's lava cake class).
+    The address names one course: a course word, then the course's own name, or a course school's page.
+    """
+    found = classify(url)
+    if found is not None:
+        return found if found.kind == "course" else None
+    try:
+        parts = urlsplit(html.unescape(url.strip()))
+    except ValueError:
+        return None
+    host, segs = _host(parts.netloc), [s.lower() for s in _seg(parts.path)]
+    if parts.scheme not in ("http", "https") or "." not in host or not segs:
+        return None
+    school = any(host.endswith("." + h) for h in _COURSE_SCHOOLS)
+    at = next((n for n, s in enumerate(segs[:-1]) if s in _COURSE_WORDS), None)
+    if at is None and not school:
+        return None
+    rest = segs[at + 1:] if at is not None else [s for s in segs if s not in ("p", "courses", "course")]
+    if not rest or len(rest) > 2:
+        return None
+    slug = re.sub(r"\.(?:html?|php|aspx?)$", "", rest[0])
+    if slug in _COURSE_LISTS or len(slug) < 4 or not re.search(r"[a-z]{3}", slug):
+        return None
+    path = f"{host}/{'/'.join(segs[:segs.index(rest[0]) + 1])}"
+    return Resource(f"course:{path}", "course", "https://" + path, _slug_title(slug))
+
+
+_COURSE_LISTS = frozenset("area category categories topic topics browse search free all catalog catalogue online "
+                          "list page tag tags".split())
+
+
 def _course(host: str, segs: list[str]):
     if host == "doc.rust-lang.org":
         return ("book", "doc.rust-lang.org/book", "The Rust Programming Language") if segs[:1] == ["book"] else None

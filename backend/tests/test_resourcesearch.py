@@ -128,3 +128,28 @@ def test_the_most_read_library_books_come_first():
 
     mentions = run(Settings(tavily_api_key="", serper_api_key=""), handler)
     assert [m.video_id for m in mentions][:3] == [f"book:openlibrary.org/works/OL{n}W" for n in (9, 8, 7)]
+
+def test_courses_are_first_looked_for_anywhere_on_the_web():
+    # Seen live: "claude online course" limited to course shops came back empty.
+    asked = []
+
+    def handler(request):
+        if request.url.host == "openlibrary.org":
+            return httpx.Response(200, json={"docs": []})
+        body = json.loads(request.content)
+        asked.append((body["query"], tuple(body.get("include_domains", ()))))
+        if body["query"] == "claude online course" and not body.get("include_domains"):
+            return httpx.Response(200, json={"results": [
+                {"url": "https://anthropic.skilljar.com/claude-101", "title": "Claude 101", "content": ""},
+                {"url": "https://www.coursera.org/learn/claude-code-in-action", "title": "Claude Code in Action", "content": ""},
+                {"url": "https://school.example.com/courses/claude-for-work", "title": "Claude for Work", "content": ""},
+                {"url": "https://school.example.com/courses/excel-basics", "title": "Excel Basics", "content": ""},
+                {"url": "https://www.instagram.com/p/claude-course/", "title": "Claude course", "content": ""},
+            ]})
+        return httpx.Response(200, json={"results": []})
+
+    mentions = run(Settings(tavily_api_key="k"), handler, query="how to use claude")
+    courses = {m.video_id for m in mentions if m.video_id.startswith("course:")}
+    assert courses == {"course:anthropic.skilljar.com/claude-101", "course:coursera.org/learn/claude-code-in-action",
+                       "course:school.example.com/courses/claude-for-work"}
+    assert ("claude online course", ("udemy.com", "coursera.org")) not in asked  # three found: no second search

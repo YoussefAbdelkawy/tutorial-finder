@@ -9,8 +9,9 @@ every search, whatever the topic:
      shares most of the subject's words.
   2. One web search limited to book shops ("<subject> book" on Amazon,
      Goodreads, Barnes & Noble, Bookshop).
-  3. One web search limited to course sites ("<subject> online course" on
-     Udemy, Coursera, Skillshare, Domestika, edX, Class Central, ...).
+  3. One plain web search for "<subject> online course", keeping each page that
+     is one course on any site; when it finds too few, one more limited to Udemy
+     and Coursera.
   4. One web search for the query as typed, the way a person would search:
      its guides and posts are article candidates. Forums, social sites,
      YouTube, shops and home pages are left out.
@@ -30,7 +31,7 @@ import logging
 import re
 
 from app.cache import cached_fetch
-from app.resources import classify, page_as_article
+from app.resources import classify, page_as_article, page_as_course
 from app.sources.base import RawMention, Tier
 from app.sources.text import query_words
 from app.sources.websearch import (NO_DOWNLOAD_HOSTS, SKIP_HOSTS, SOCIAL_HOSTS, VOTED_HOSTS, WebSearchSource,
@@ -43,17 +44,20 @@ OPEN_LIBRARY_URL = "https://openlibrary.org/search.json"
 OPEN_LIBRARY_TIMEOUT_S = 3.0
 MAX_BOOKS = 6
 MAX_SHOP_RESULTS = 8
+SERPER_PAGE = 10  # a search anywhere keeps the whole page: fewer of its results are courses
 NOT_ARTICLES = SKIP_HOSTS + VOTED_HOSTS + SOCIAL_HOSTS + NO_DOWNLOAD_HOSTS
 TITLE_MATCH = 0.6  # share of the subject's words a book title must have
 ENOUGH = 3  # fewer than this from one step: try again with the shorter subject
 SNIPPET_CHARS = 500
 CACHE_TTL_S = 7 * 24 * 3600
 BOOK_SHOPS = ("amazon.com", "goodreads.com", "barnesandnoble.com", "bookshop.org")
-# Course sites in small groups: one search naming all nine sites came back empty (the search engine
-# gives up on long site: OR lists), so the big course shops go first and the rest only when needed.
-COURSE_SITE_GROUPS = (("udemy.com", "coursera.org", "skillshare.com", "domestika.org"),
-                      ("edx.org", "classcentral.com", "masterclass.com", "futurelearn.com", "khanacademy.org"))
-COURSE_SITES = tuple(site for group in COURSE_SITE_GROUPS for site in group)
+# Where to look for courses, in turn until ENOUGH are found. Searches limited to course shops with
+# "site: OR site:" came back empty for most topics ("claude online course": 0 results from both groups,
+# though Coursera, Udemy and Anthropic all have Claude courses), so the first search is the plain one a
+# person would make, keeping any page that is one course on any site; the two biggest shops come next.
+COURSE_SITE_GROUPS = ((), ("udemy.com", "coursera.org"))
+COURSE_SITES = ("udemy.com", "coursera.org", "skillshare.com", "domestika.org", "edx.org", "classcentral.com",
+                "masterclass.com", "futurelearn.com", "khanacademy.org")
 
 
 def subject_of(query: str) -> str:
@@ -222,18 +226,27 @@ class ResourceSearchSource(WebSearchSource):
         """Each group of course sites in turn (each subject within it), until ENOUGH courses are found."""
         found: dict[str, RawMention] = {}
         for group in COURSE_SITE_GROUPS:
-            for m in await self._until_enough(lambda s, g=group: self._shops(f"{s} online course", g), subjects):
+            for m in await self._until_enough(lambda s, g=group: self._shops(f"{s} online course", g, s), subjects):
                 found.setdefault(m.video_id, m)
             if len(found) >= ENOUGH:
                 break
         return list(found.values())
 
-    async def _shops(self, q: str, sites: tuple[str, ...]) -> list[RawMention]:
-        results = await self._search_web(q, max_results=MAX_SHOP_RESULTS, only=sites)
+    async def _shops(self, q: str, sites: tuple[str, ...], subject: str = "") -> list[RawMention]:
+        """sites=(): anywhere on the web, keeping course pages that name the subject (courses only)."""
+        results = await self._search_web(q, max_results=MAX_SHOP_RESULTS if sites else SERPER_PAGE, only=sites or None)
         log.info("resourcesearch: %d results for %r: %s", len(results), q, [r["url"] for r in results][:10])
         out = []
         for r in results:
-            found = classify(r["url"])
+            if sites:
+                found = classify(r["url"])
+            elif _matches(_host(r["url"]), NOT_ARTICLES):
+                continue
+            else:
+                found = page_as_course(r["url"])
+                if found is not None and not names_subject(f"{r['title']} {found.title or ''}", subject):
+                    log.info("resourcesearch: skipped %s (a course on something else)", r["url"])
+                    continue
             if found is None or found.kind not in ("book", "course"):
                 log.info("resourcesearch: skipped %s (not one book or course)", r["url"])
                 continue  # a search page, a category, an author page
