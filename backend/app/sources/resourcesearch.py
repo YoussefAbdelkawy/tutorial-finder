@@ -169,6 +169,7 @@ class ResourceSearchSource(WebSearchSource):
 
     async def _shops(self, q: str, sites: tuple[str, ...]) -> list[RawMention]:
         results = await self._search_web(q, max_results=MAX_SHOP_RESULTS, only=sites)
+        log.info("resourcesearch: %d results for %r: %s", len(results), q, [r["url"] for r in results][:10])
         out = []
         for r in results:
             found = classify(r["url"])
