@@ -341,6 +341,28 @@ def test_switches_to_serper_when_tavily_is_out_of_credits(monkeypatch):
     assert "api.tavily.com" not in calls  # later searches skip Tavily
 
 
+def test_parallel_calls_all_fall_back_to_serper(monkeypatch):
+    """Searches sent to Tavily together all switch to Serper, not just the first one to hear 432."""
+    from app.sources import websearch
+
+    monkeypatch.setattr(websearch, "_tavily_out_of_credits", False)
+    both = Settings(_env_file=None, tavily_api_key="t", serper_api_key="s")
+
+    async def handler(request):
+        if str(request.url).startswith("https://api.tavily.com"):
+            await asyncio.sleep(0.05 if b"second" in request.content else 0)  # answers one after the other
+            return httpx.Response(432, json={"detail": {"error": "usage limit"}})
+        return httpx.Response(200, json=SERPER_RESPONSE)
+
+    async def go():
+        async with httpx.AsyncClient(transport=httpx.MockTransport(handler)) as client:
+            source = WebSearchSource(client, both)
+            return await asyncio.gather(source._search_web("first"), source._search_web("second"))
+
+    first, second = asyncio.run(go())
+    assert first and second  # both served by Serper
+
+
 def test_tavily_out_of_credits_without_serper_is_reported(monkeypatch):
     from app.sources import websearch
 

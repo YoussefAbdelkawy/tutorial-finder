@@ -252,10 +252,11 @@ class WebSearchSource(Source):
         If Tavily is out of credits and there's a Serper key, this search and later ones go to Serper.
         """
         global _tavily_out_of_credits
+        provider = self.provider  # kept: calls running in parallel may flip the switch while this one waits
         try:
-            return await self._search_with(self.provider, q, youtube_only, max_results, only)
+            return await self._search_with(provider, q, youtube_only, max_results, only)
         except httpx.HTTPStatusError as error:
-            if (self.provider != "tavily" or error.response.status_code not in TAVILY_OUT_OF_CREDITS
+            if (provider != "tavily" or error.response.status_code not in TAVILY_OUT_OF_CREDITS
                     or not self.settings.serper_api_key):
                 raise
             log.warning("websearch: Tavily is out of credits (%d), switching to Serper", error.response.status_code)
