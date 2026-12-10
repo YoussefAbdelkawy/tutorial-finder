@@ -163,11 +163,15 @@ def _title_key(title: str | None) -> str:
     return re.sub(r"[^a-z0-9]+", " ", (title or "").lower()).strip()
 
 
+def _is_book(item_id: str) -> bool:
+    return item_id.startswith("book:")
+
+
 def find_reuploads(videos: dict[str, VideoIn], mention_count: dict[str, int]) -> dict[str, str]:
     """Map each re-upload's ID to the copy we keep (the one with the most mentions)."""
     groups: dict[str, list[VideoIn]] = defaultdict(list)
     for v in videos.values():
-        if _title_key(v.title) and (v.duration_s or v.channel):
+        if _title_key(v.title) and (v.duration_s or v.channel or _is_book(v.video_id)):
             groups[_title_key(v.title)].append(v)
     alias: dict[str, str] = {}
     for copies in groups.values():
@@ -178,7 +182,9 @@ def find_reuploads(videos: dict[str, VideoIn], mention_count: dict[str, int]) ->
             for other in copies[keep_i + 1:]:
                 same_length = bool(keep.duration_s and other.duration_s) and abs(other.duration_s - keep.duration_s) <= REUPLOAD_SECONDS
                 same_channel = bool(keep.channel) and (other.channel or "").lower() == keep.channel.lower()
-                if other.video_id not in alias and (same_length or same_channel):
+                # Two shop pages for one book (paperback and Kindle) are one result.
+                same_book = _is_book(keep.video_id) and _is_book(other.video_id)
+                if other.video_id not in alias and (same_length or same_channel or same_book):
                     alias[other.video_id] = keep.video_id
     return alias
 
