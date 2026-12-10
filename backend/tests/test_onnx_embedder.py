@@ -1,16 +1,19 @@
 import sys
 import types
 
-import numpy as np
 import pytest
-from tokenizers import Tokenizer
-from tokenizers.models import WordLevel
-from tokenizers.pre_tokenizers import Whitespace
 
-import app.relevance as relevance
-from app import onnx_embedder
-from app.config import Settings
-from app.onnx_embedder import OnnxEmbedder
+# Only with requirements-onnx.txt installed; the normal dev install skips these tests.
+np = pytest.importorskip("numpy")
+pytest.importorskip("tokenizers")
+from tokenizers import Tokenizer  # noqa: E402
+from tokenizers.models import WordLevel  # noqa: E402
+from tokenizers.pre_tokenizers import Whitespace  # noqa: E402
+
+import app.relevance as relevance  # noqa: E402
+from app import onnx_embedder  # noqa: E402
+from app.config import Settings  # noqa: E402
+from app.onnx_embedder import OnnxEmbedder  # noqa: E402
 
 VOCAB = {"[PAD]": 0, "[UNK]": 1, "git": 2, "undo": 3, "commit": 4, "bread": 5}
 
