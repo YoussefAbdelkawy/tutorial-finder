@@ -2,7 +2,7 @@
 
 Find the YouTube tutorial that real people actually recommend for what you want to learn.
 
-**Try it live: https://tutorial-finder-acme-9c5f.vercel.app**
+**Try it live: https://tutorial-finder-black.vercel.app**
 
 Type a question or a skill. The app searches communities where people recommend videos
 (Stack Exchange, Hacker News, forums, curated lists, articles), keeps the videos people
