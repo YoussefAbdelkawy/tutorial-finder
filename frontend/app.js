@@ -407,6 +407,19 @@ function bookLines(node, result, info, levelName) {
     rating.textContent = "No reader ratings yet";
     lines.push(rating);
   }
+  // How many readers marked it read: a sign of how many people use it, even when few rated it.
+  if (info.readers || info.want) {
+    const n = (x) => new Intl.NumberFormat("en").format(x);
+    const said = [info.readers ? `${n(info.readers)} ${info.readers === 1 ? "person has" : "people have"} read it` : "",
+                  info.want ? `${n(info.want)} want to read it` : ""].filter(Boolean).join(", ");
+    const count = document.createElement("span");
+    count.className = "readers";
+    const rated = info.rating != null && info.ratings;
+    if (!rated) rating.textContent = ""; // "read by 1,200 people" says more than "no ratings yet"
+    count.textContent = `${rated ? " · " : ""}${said} on Open Library`;
+    if (!lines.includes(rating)) lines.push(rating);
+    rating.append(count);
+  }
   const who = { beginner: "beginners", intermediate: "people who know the basics", advanced: "experienced people" }[result.level];
   const topics = (info.categories || []).slice(0, 2).join(", ");
   const fit = [who ? `Good for ${who}` : "", topics ? `Topic: ${topics}` : ""].filter(Boolean);
