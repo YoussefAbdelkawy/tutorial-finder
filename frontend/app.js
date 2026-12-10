@@ -127,7 +127,6 @@ function views(count, noun = "view") {
 function facts(result) {
   const parts = [];
   if (result.view_count != null) parts.push(views(result.view_count));
-  if (result.like_count != null) parts.push(views(result.like_count, "like"));
   if (result.comment_count != null) parts.push(views(result.comment_count, "comment"));
   if (!result.is_playlist && result.duration_s) parts.push(duration(result.duration_s)); // playlists show a count in the type tag
   if (result.jump_to_s) parts.push(`Starts at ${clock(result.jump_to_s)}`);
@@ -268,7 +267,9 @@ function card(result) {
     why.classList.add("weak");
     why.querySelector("svg").remove();
   }
-  if (!result.why) why.remove();
+  // A book with ratings or reader counts already says how it's received: "nobody recommended it" is noise.
+  const readerData = type === "book" && (info.ratings || info.readers || info.want);
+  if (!result.why || (!result.recommenders && readerData)) why.remove();
 
   balance(node.querySelector(".why") || node.querySelector(".meta"), result);
 
@@ -398,10 +399,12 @@ function bookLines(node, result, info, levelName) {
     stars.setAttribute("aria-hidden", "true");
     stars.style.setProperty("--score", String(info.rating));
     const n = new Intl.NumberFormat("en").format(info.ratings);
-    rating.append(stars, `${info.rating.toFixed(1)} from ${n} rating${info.ratings === 1 ? "" : "s"} on ${info.rated_on}`);
+    // Pieces, not one sentence: on a phone the line wraps between them, never mid-phrase.
     const word = document.createElement("strong");
     word.textContent = info.verdict;
-    rating.append(" · ", word);
+    const numbers = document.createElement("span");
+    numbers.textContent = `${info.rating.toFixed(1)} from ${n} rating${info.ratings === 1 ? "" : "s"} on ${info.rated_on}`;
+    rating.append(stars, word, numbers);
     lines.push(rating);
   } else if (result.info) {
     rating.textContent = "No reader ratings yet";
@@ -416,7 +419,7 @@ function bookLines(node, result, info, levelName) {
     count.className = "readers";
     const rated = info.rating != null && info.ratings;
     if (!rated) rating.textContent = ""; // "read by 1,200 people" says more than "no ratings yet"
-    count.textContent = `${rated ? " · " : ""}${said} on Open Library`;
+    count.textContent = `${said} on Open Library`;
     if (!lines.includes(rating)) lines.push(rating);
     rating.append(count);
   }
@@ -483,7 +486,19 @@ function passes(result, on) {
   return !isVideo(result) || on.every((test) => test(result));
 }
 
+// The open tab and level go in the address, so a shared or reloaded link opens the same view.
+function syncUrl() {
+  const q = new URLSearchParams(location.search).get("q");
+  if (!q) return;
+  const params = new URLSearchParams({ q });
+  if (kind) params.set("type", kind);
+  if (level) params.set("level", level);
+  const next = `?${params}`;
+  if (next !== location.search) history.replaceState(history.state, "", next);
+}
+
 function render() {
+  syncUrl();
   const on = videoFilters();
   const shown = current.filter((r) => passes(r, on));
   list.replaceChildren(...shown.map(card));
@@ -580,6 +595,8 @@ let searches = 0; // a newer search makes an older one still streaming stop draw
 
 async function search(query, push = true) {
   const mine = ++searches;
+  // Opening a link (or going back) restores its tab and level; a new search starts on All.
+  const asked = push ? new URLSearchParams() : new URLSearchParams(location.search);
   document.body.classList.add("searched");
   button.disabled = true;
   list.setAttribute("aria-busy", "true");
@@ -602,8 +619,8 @@ async function search(query, push = true) {
       fixedNote = fixed;
       current = page.results;
       if (!shown) { // a filter picked on the first results stays on when the full list arrives
-        level = "";
-        kind = "";
+        level = LEVELS.includes(asked.get("level")) ? asked.get("level") : "";
+        kind = TABS.some(([value]) => value === asked.get("type")) ? asked.get("type") : "";
         videoBox.querySelectorAll("input").forEach((box) => { box.checked = false; });
       }
       // Filters and their level counts appear once, from the full list, so the numbers never jump.
