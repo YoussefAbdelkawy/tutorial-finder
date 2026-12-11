@@ -593,7 +593,7 @@ async def _book_details(session: Session, client: httpx.AsyncClient, settings: S
     """Author, year, blurb and reader rating for the books that match best (the ones that will be shown)."""
     order = sorted((i for i in videos if kind_of(i) == "book" and relevance.get(i, 0) > 0), key=lambda i: -relevance[i])
     try:
-        await add_book_info(session, client, videos, settings.youtube_api_key, order)
+        await add_book_info(session, client, videos, settings.google_books_key or settings.youtube_api_key, order)
     except Exception as error:  # noqa: BLE001 - a book card without its details is still a result
         log.warning("search %s: book details skipped: %s", search.id, type(error).__name__)
     for i in order:

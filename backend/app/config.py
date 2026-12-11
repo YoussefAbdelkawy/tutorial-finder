@@ -25,6 +25,7 @@ class Settings(BaseSettings):
         return url
 
     youtube_api_key: str = ""
+    google_books_key: str = ""  # a key for the Books API alone; without it the YouTube key is tried
     tavily_api_key: str = ""
     serper_api_key: str = ""
     stackexchange_key: str = ""
