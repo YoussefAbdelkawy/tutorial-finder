@@ -31,6 +31,8 @@ import logging
 import os
 import re
 
+import httpx
+
 from app.cache import cached_fetch
 from app.resources import classify, page_as_article, page_as_course
 from app.sources.base import RawMention, Tier
@@ -42,6 +44,7 @@ from app.topics import Topic
 log = logging.getLogger(__name__)
 
 OPEN_LIBRARY_URL = "https://openlibrary.org/search.json"
+GOOGLE_BOOKS_URL = "https://www.googleapis.com/books/v1/volumes"
 OPEN_LIBRARY_TIMEOUT_S = 3.0
 MAX_BOOKS = 6
 MAX_SHOP_RESULTS = 8
@@ -70,9 +73,13 @@ _BLANK_BOOK = re.compile(r"\b(note ?books?|journals?|colou?ring|log ?books?|plan
                          r"composition book|appointment book|calendars?|gift ideas?|lined|blank|puzzles?|word search|stickers?)\b", re.I)
 
 
+# Seasonal activity books: "How to Draw Pixel Art Christmas", "... Halloween", "... Birthday".
+_ACTIVITY_BOOK = re.compile(r"\b(christmas|halloween|birthday|valentine'?s?|easter|thanksgiving|holiday)\b", re.I)
+
+
 def is_blank_book(title: str | None, query: str = "") -> bool:
-    """A notebook, journal, coloring book or gift to write in, not a book to learn from (unless asked for)."""
-    found = _BLANK_BOOK.search(title or "")
+    """A notebook, journal, coloring book, gift or seasonal activity book, not a book to learn from (unless asked for)."""
+    found = _BLANK_BOOK.search(title or "") or _ACTIVITY_BOOK.search(title or "")
     return bool(found) and found.group(0).lower() not in query.lower()
 
 
@@ -170,6 +177,8 @@ class ResourceSearchSource(WebSearchSource):
         if not subjects:
             return []
         jobs = [self._until_enough(self._open_library, subjects)]
+        if self.settings.google_books_key or self.settings.youtube_api_key:
+            jobs.append(self._until_enough(self._google_books, subjects))
         if self.provider is not None:
             jobs += [self._until_enough(lambda s: self._shops(f"{s} book", BOOK_SHOPS), subjects),
                      self._courses(subjects),
@@ -229,6 +238,54 @@ class ResourceSearchSource(WebSearchSource):
                              + (f" ({doc['first_publish_year']})" if doc.get("first_publish_year") else "")
                              + (f". About: {', '.join(subjects[:5])}" if subjects else ""),
                 title=doc.get("title"),
+            ))
+            if len(out) >= MAX_BOOKS:
+                break
+        return out
+
+    async def _google_books(self, subject: str) -> list[RawMention]:
+        """Google Books' catalogue for the subject, most-rated first: the well-known books on it, with their ratings."""
+        params = {"q": subject, "printType": "books", "orderBy": "relevance", "maxResults": 40}
+        key = self.settings.google_books_key or self.settings.youtube_api_key
+
+        async def call() -> dict:
+            # The key goes in a header, never the URL, and is not part of the cache entry.
+            response = await self.client.get(GOOGLE_BOOKS_URL, params=params, headers={"X-Goog-Api-Key": key},
+                                             timeout=OPEN_LIBRARY_TIMEOUT_S)
+            if response.is_error:
+                raise httpx.HTTPStatusError(f"googlebooks: HTTP {response.status_code}",
+                                            request=response.request, response=response)
+            return {"items": response.json().get("items") or []}
+
+        try:
+            data = await (cached_fetch(self.cache, "googlebooks_search", params, call, ttl_seconds=CACHE_TTL_S)
+                          if self.cache else call())
+        except (httpx.HTTPError, ValueError) as error:
+            log.info("resourcesearch: Google Books skipped: %s", error)
+            return []
+        out, titles = [], set()
+        items = sorted(data["items"], key=lambda i: -((i.get("volumeInfo") or {}).get("ratingsCount") or 0))
+        for item in items:
+            v = item.get("volumeInfo") or {}
+            title = " ".join(filter(None, [v.get("title"), v.get("subtitle")]))
+            if not item.get("id") or not names_subject(title, subject) or is_blank_book(title, subject):
+                continue
+            categories = [str(c) for c in (v.get("categories") or [])]
+            if is_not_a_guide(" ".join([title, *categories]), subject) or (v.get("title") or "").lower() in titles:
+                continue
+            titles.add((v.get("title") or "").lower())  # one card per book, not one per edition
+            authors = ", ".join((v.get("authors") or [])[:2])
+            year = (v.get("publishedDate") or "")[:4]
+            rated = (f" [rated {v['averageRating']} from {v['ratingsCount']} ratings]"
+                     if v.get("averageRating") and v.get("ratingsCount") else "")
+            out.append(RawMention(
+                video_id=f"book:books.google.com/books?id={item['id']}", source=self.name, site="books.google.com",
+                tier=Tier.SEARCH, url=f"https://books.google.com/books?id={item['id']}",
+                text_snippet=f"[{v.get('title')}] {title}" + (f" by {authors}" if authors else "")
+                             + (f" ({year})" if year.isdigit() else "") + rated
+                             + (f". About: {', '.join(categories[:3])}" if categories else "")
+                             + (f". {v['description'][:SNIPPET_CHARS]}" if v.get("description") else ""),
+                title=v.get("title"),
             ))
             if len(out) >= MAX_BOOKS:
                 break

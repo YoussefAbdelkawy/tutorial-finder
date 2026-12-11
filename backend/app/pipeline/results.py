@@ -621,7 +621,8 @@ def add_shop_rating(row: Video, snippets: list[str]) -> None:
         if not found:
             continue
         rating, count = round(float(found.group(1)), 1), int(found.group(2))
-        shop = "Goodreads" if "goodreads.com" in row.video_id else "Amazon" if "amazon.com" in row.video_id else "the shop"
+        shop = ("Goodreads" if "goodreads.com" in row.video_id else "Amazon" if "amazon.com" in row.video_id
+                else "Google Books" if "books.google.com" in row.video_id else "the shop")
         info.update(rating=rating, ratings=count, rated_on=shop, verdict=verdict(rating, count))
         row.info = info
         return
