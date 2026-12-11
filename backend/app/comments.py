@@ -157,7 +157,6 @@ def to_mentions(video_id: str, items: list[dict], channel_id: str | None = None,
             vote = model_votes.get(comment_id, "none")
         if vote == "none":
             continue
-        text = _around_outcome(text, vote)
         mentions.append(MentionIn(
             video_id=video_id, source=SOURCE, site=SITE, tier=Tier.VIEWER,
             url=f"https://www.youtube.com/watch?v={video_id}&lc={comment_id}",

@@ -257,7 +257,20 @@ button { touch-action: manipulation; }
 .quote cite::before { content: "— "; }
 .quote a, .warning a, .quote-item a { color: var(--muted); text-underline-offset: 2px; }
 
-.more { margin: .6rem 0 0; font-size: .875rem; }
+.more, .comments-more { margin: .6rem 0 0; font-size: .875rem; }
+/* All comments: a clear button, so it's obvious there is more to read */
+.comments-more > summary { display: inline-flex; align-items: center; gap: .5em; min-height: 2.1rem; padding: 0 .9rem;
+  border: 1px solid var(--line); border-radius: 999px; background: var(--surface); color: var(--ink); font-weight: 600;
+  cursor: pointer; list-style: none; }
+.comments-more > summary:hover { border-color: var(--accent); }
+.comments-more > summary::-webkit-details-marker { display: none; }
+.comments-more > summary::after { content: ""; width: .45em; height: .45em; border: solid currentColor; border-width: 0 2px 2px 0;
+  transform: translateY(-.15em) rotate(45deg); transition: transform .15s ease; }
+.comments-more[open] > summary::after { transform: translateY(.1em) rotate(-135deg); }
+.comments-more > .more-body { padding-top: .7rem; }
+.side q { cursor: pointer; }
+.side.open q { display: block; -webkit-line-clamp: unset; overflow: visible; }
+.side q:focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; border-radius: 4px; }
 .more > summary { display: inline-flex; align-items: center; min-height: 2rem; color: var(--accent); font-weight: 700; cursor: pointer; list-style: none; }
 .more > summary::-webkit-details-marker { display: none; }
 .more > summary::after { content: ""; width: .45em; height: .45em; margin-left: .5em; border: solid currentColor; border-width: 0 2px 2px 0; transform: translateY(-.15em) rotate(45deg); transition: transform .15s ease; }

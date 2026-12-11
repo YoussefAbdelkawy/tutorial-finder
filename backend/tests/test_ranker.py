@@ -3,7 +3,7 @@ from datetime import UTC, datetime
 import pytest
 
 from app.sources.base import Tier
-from app.ranker import MentionIn, VideoIn, age_factor, find_reuploads, is_own_site, rank, trust_boost
+from app.ranker import QUOTE_CHARS, MentionIn, VideoIn, age_factor, find_reuploads, is_own_site, rank, trust_boost
 
 NOW = datetime(2026, 12, 5, tzinfo=UTC)
 
@@ -115,14 +115,14 @@ def test_find_reuploads_keeps_most_mentioned():
 
 
 def test_why_line_quotes_and_sites():
-    mentions = [m("a", author="a", text="x" * 500, upvotes=3), m("a", author="b", upvotes=40, text="best intro ever"),
+    mentions = [m("a", author="a", text="x" * 900, upvotes=3), m("a", author="b", upvotes=40, text="best intro ever"),
                 m("a", author="c", site="stackoverflow.com", vote="none", text="see this"),
                 m("a", author="d", text="   ")]
     out = rank({"a": 0.9}, mentions, {}, now=NOW)[0]
     assert out.why == "Recommended by 4 people on 2 sites"
     assert out.sites == ["news.ycombinator.com", "stackoverflow.com"]
     assert len(out.quotes) == 2 and out.quotes[0]["text"] == "best intro ever"
-    assert len(out.quotes[1]["text"]) <= 223 and out.quotes[1]["text"].endswith("...")
+    assert len(out.quotes[1]["text"]) <= QUOTE_CHARS + 3 and out.quotes[1]["text"].endswith("...")
 
 
 def test_level_comes_from_title_and_mentions():
