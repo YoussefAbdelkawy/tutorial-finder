@@ -618,7 +618,14 @@ clearButton.addEventListener("click", () => {
 // Each line of an NDJSON answer as an object, as soon as it arrives.
 async function* pagesOf(url) {
   const response = await fetch(url);
-  if (!response.ok) throw new Error(`The server answered ${response.status}.`);
+  if (!response.ok) {
+    // A busy server explains itself in plain words (too many new searches): show that as it is.
+    let detail = "";
+    try { detail = (await response.json()).detail; } catch {}
+    const error = new Error(typeof detail === "string" && detail ? detail : `The server answered ${response.status}.`);
+    error.plain = response.status === 429;
+    throw error;
+  }
   const reader = response.body.pipeThrough(new TextDecoderStream()).getReader();
   let buffer = "";
   for (;;) {
@@ -694,7 +701,7 @@ async function search(query, push = true) {
     const offline = error instanceof TypeError; // fetch throws TypeError when the server can't be reached
     setStatus(offline
       ? "Can't reach the Tutorial Finder server. Check your internet connection, or that the server is running, then search again."
-      : `Search failed. ${error.message} Search again in a minute.`);
+      : error.plain ? error.message : `Search failed. ${error.message} Search again in a minute.`);
     status.classList.add("error");
   } finally {
     if (mine === searches) {

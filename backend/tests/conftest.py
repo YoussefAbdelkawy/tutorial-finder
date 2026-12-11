@@ -2,6 +2,7 @@
 import pytest
 from fastapi.testclient import TestClient
 
+from app import limits
 from app.config import Settings, get_settings
 from app.main import app
 
@@ -18,3 +19,11 @@ def client(settings):
     app.dependency_overrides[get_settings] = lambda: settings
     yield TestClient(app)
     app.dependency_overrides.clear()
+
+
+@pytest.fixture(autouse=True)
+def fresh_limits():
+    """Each test starts with no new searches counted against the visitor limit."""
+    limits.reset()
+    yield
+    limits.reset()
