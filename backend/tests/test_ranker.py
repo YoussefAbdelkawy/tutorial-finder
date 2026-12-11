@@ -372,3 +372,9 @@ def test_confusing_is_a_problem_but_not_a_red_warning_while_didnt_work_is():
     bad = [viewer(1, "this didn't work at all"), viewer(2, "outdated, the menu is gone now")]
     (r,) = rank({"v": 0.8}, bad, {"v": VideoIn("v", title="Setup")}, now=NOW, comments_read={"v": 100})
     assert len(r.warnings) == 2
+
+
+def test_outdated_said_of_something_else_is_not_a_warning():
+    from app.ranker import is_serious
+    assert not is_serious("Animation, modelling, etc will become like any other outdated skill")
+    assert is_serious("this is outdated, the menu moved")

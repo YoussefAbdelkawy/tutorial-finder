@@ -77,7 +77,10 @@ MIN_VIEWER_WARNINGS = 2  # one unhappy commenter isn't a warning; two or more ar
 SERIOUS_COMPLAINT = re.compile(
     r"\b(didn'?t work|did not work|doesn'?t work|not working|(?:it|this|mine|recipe|bread|dough|loaf|method) failed|"
     r"failed for me|came out (?:bad|terrible|dry|burnt|flat|wrong)|turned out (?:bad|terrible|dry|burnt|flat)|"
-    r"(?:missing|skipped) (?:a )?steps?|clickbait|waste of time|outdated|wrong|incorrect|misleading|"
+    r"(?:missing|skipped) (?:a )?steps?|clickbait|waste of time|wrong|incorrect|misleading|"
+    # outdated said of the video, not of a career ("animation will become an outdated skill")
+    r"(?:is|it'?s|now|already|bit|quite|very|so|pretty|totally|completely|kinda|super) outdated|"
+    r"(?<![\w ])outdated|outdated (?:now|info|information|version|tutorial|video|method|interface|ui)\b|"
     r"(?:is|are) (?:a )?scam|don'?t (?:buy|follow|watch))", re.IGNORECASE)
 
 
