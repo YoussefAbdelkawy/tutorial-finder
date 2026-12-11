@@ -36,7 +36,10 @@ PROMO = re.compile(
     r"affiliate|sponsor|discount|promo code|coupon|merch|business inquir|email me|contact|links? below|"
     r"check out my|join (my|this) channel|newsletter|support the channel|music by|camera|gear i use|"
     r"\d+(?:\.\d+)?% off|\bshop\b|udemy courses?|my courses?|welcome to|my name is|i founded|"
-    r"\b(?:free )?download|\bpdf\b|enroll|sign up|limited time|on sale|watch (?:next|more|my)|playlist)",
+    r"\b(?:free )?download|\bpdf\b|enroll|sign up|limited time|on sale|watch (?:next|more|my)|playlist|"
+    r"\bsocials?\b|official (?:store|site|website|page|links?)|follow\s*/|\bsub\b|[↴⬇👇]|"
+    r"here you (?:can|will) (?:watch|find)|on (?:this|my|our) channel|new videos? every|"
+    r"thanks? (?:you )?for watching|like and|hit the (?:like|bell))",
     re.IGNORECASE,
 )
 NOT_CONTENT = re.compile(

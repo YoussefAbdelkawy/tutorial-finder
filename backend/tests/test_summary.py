@@ -110,3 +110,13 @@ def test_chapters_with_the_name_before_the_time_keep_their_own_times():
     assert summarize("Intro 00:26 Sourdough Starter 01:15 Mixing Dough 04:15 Shaping Dough 06:26") == expected
     assert summarize("Intro - 00:26\nSourdough Starter - 01:15\nMixing Dough - 04:15\nShaping Dough - 06:26") == expected
     assert summarize("Chapters: Intro (00:26), Sourdough Starter (01:15), Mixing Dough (04:15), Shaping Dough (06:26)") == expected
+
+
+def test_socials_and_channel_blurbs_are_not_what_a_video_teaches():
+    description = ("JAZZA'S OFFICIAL SOCIALS!\nFollow/Sub ↴\n"
+                   "Here you can watch videos about friendship bracelets, whitening your teeth with salt\n"
+                   "Watch this golden sand art come to life on a diamond stencil.\n"
+                   "See how layering vibrant colors creates a clean geometric design.")
+    texts = [b["text"] for b in summarize(description, "Diamond stencil")]
+    assert not any(w in " ".join(texts).lower() for w in ("socials", "follow", "friendship", "teeth"))
+    assert "See how layering vibrant colors creates a clean geometric design." in texts
