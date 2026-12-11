@@ -10,10 +10,10 @@ every search, whatever the topic:
   2. One web search limited to book shops ("<subject> book" on Amazon,
      Goodreads, Barnes & Noble, Bookshop).
   3. One plain web search for "<subject> online course", keeping each page that
-     is one course on any site; when it finds too few, one more limited to Udemy
-     and Coursera.
-  4. One web search for the query as typed, the way a person would search:
-     its guides and posts are article candidates. Forums, social sites,
+     is one course on any site, and at the same time one search on each big
+     course site (Udemy, Skillshare, Coursera, Domestika, edX, LinkedIn Learning).
+  4. Web searches for the query as typed and for "<subject> guide for beginners":
+     their guides and posts are article candidates. Forums, social sites,
      YouTube, shops and home pages are left out.
 
 A long subject finds little on its own ("male hair dresser"), so when a step
@@ -52,11 +52,9 @@ ENOUGH = 3  # fewer than this from one step: try again with the shorter subject
 SNIPPET_CHARS = 500
 CACHE_TTL_S = 7 * 24 * 3600
 BOOK_SHOPS = ("amazon.com", "goodreads.com", "barnesandnoble.com", "bookshop.org")
-# Where to look for courses, in turn until ENOUGH are found. Searches limited to course shops with
-# "site: OR site:" came back empty for most topics ("claude online course": 0 results from both groups,
-# though Coursera, Udemy and Anthropic all have Claude courses), so the first search is the plain one a
-# person would make, keeping any page that is one course on any site; the two biggest shops come next.
-COURSE_SITE_GROUPS = ((), ("udemy.com",), ("skillshare.com",), ("coursera.org",))  # one site each: "site:a OR site:b" finds 0
+# Course sites searched one by one, all at once, besides the open web. "site:a OR site:b" comes back
+# empty for most topics, so each has its own search.
+COURSE_SITES_EACH = ("udemy.com", "skillshare.com", "coursera.org", "domestika.org", "edx.org", "linkedin.com")
 COURSE_SITES = ("udemy.com", "coursera.org", "skillshare.com", "domestika.org", "edx.org", "classcentral.com",
                 "masterclass.com", "futurelearn.com", "khanacademy.org")
 
@@ -237,13 +235,28 @@ class ResourceSearchSource(WebSearchSource):
         return out
 
     async def _courses(self, subjects: list[str]) -> list[RawMention]:
-        """Each group of course sites in turn (each subject within it), until ENOUGH courses are found."""
+        """The open web and each big course site at once, for the subject; shorter subjects only if that finds few.
+
+        A course site's own search would list hundreds, but only a web search is free of logins and keys:
+        one search per site ("site:a OR site:b" comes back empty), all in parallel, so it costs no time.
+        """
+        main = subjects[0]
+        jobs = [self._shops(f"{main} online course", (), main)]
+        jobs += [self._shops(f"{main} course", (site,), main) for site in COURSE_SITES_EACH]
         found: dict[str, RawMention] = {}
-        for group in COURSE_SITE_GROUPS:
-            for m in await self._until_enough(lambda s, g=group: self._shops(f"{s} online course", g, s), subjects):
+        for batch in await asyncio.gather(*jobs, return_exceptions=True):
+            if isinstance(batch, BaseException):
+                log.warning("resourcesearch: a course search failed: %r", batch)
+                continue
+            for m in batch:
                 found.setdefault(m.video_id, m)
-            if len(found) >= ENOUGH:
-                break
+        if len(found) < ENOUGH and len(subjects) > 1:
+            async def shorter(s: str) -> list[RawMention]:  # the open web and the biggest shop
+                web, udemy = await asyncio.gather(self._shops(f"{s} online course", (), s),
+                                                  self._shops(f"{s} course", ("udemy.com",), s))
+                return web + udemy
+            for m in await self._until_enough(shorter, subjects[1:]):
+                found.setdefault(m.video_id, m)
         return list(found.values())
 
     async def _shops(self, q: str, sites: tuple[str, ...], subject: str = "") -> list[RawMention]:
@@ -275,8 +288,17 @@ class ResourceSearchSource(WebSearchSource):
         return out
 
     async def _articles(self, query: str) -> list[RawMention]:
-        out = []
-        for r in await self._search_web(query.strip(), max_results=MAX_SHOP_RESULTS + 2):
+        """Guides for the query as typed, and for "<subject> guide for beginners": two searches at once."""
+        subject = subject_of(query)
+        asks = [query.strip()] + ([f"{subject} guide for beginners"] if subject and subject != query.strip() else [])
+        pages = await asyncio.gather(*(self._search_web(q, max_results=MAX_SHOP_RESULTS + 2) for q in asks),
+                                     return_exceptions=True)
+        results = [r for page in pages if not isinstance(page, BaseException) for r in page]
+        out, seen = [], set()
+        for r in results:
+            if r["url"] in seen:
+                continue
+            seen.add(r["url"])
             if _matches(_host(r["url"]), NOT_ARTICLES):
                 continue
             found = page_as_article(r["url"], loose=True)

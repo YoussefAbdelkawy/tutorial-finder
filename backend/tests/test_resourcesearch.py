@@ -4,7 +4,7 @@ import json
 import httpx
 
 from app.config import Settings
-from app.sources.resourcesearch import ResourceSearchSource, shop_title, subject_of
+from app.sources.resourcesearch import COURSE_SITES_EACH, ResourceSearchSource, shop_title, subject_of
 from app.topics import Topic
 
 
@@ -62,7 +62,9 @@ def test_books_and_courses_come_from_the_library_and_the_shops():
     assert by_id["article:artsy-crafts.com/projects/how-to-make-sand-art"].title == "How to Make Sand Art"
     assert by_id["book:amazon.com/dp/B0BXYZ1234"].title == "Sand Art For Beginners"
     assert all(m.tier == 4 for m in mentions)  # candidates, not recommendations
-    assert {q for q, _ in asked} == {"sand art book", "sand art online course", "how to make sand art"}
+    assert {q for q, _ in asked} == {"sand art book", "sand art online course", "sand art course", "how to make sand art",
+                                     "sand art guide for beginners"}
+    assert {d for q, d in asked if q == "sand art course"} == {(site,) for site in COURSE_SITES_EACH}
 
 
 def test_without_a_web_search_key_the_library_still_answers_and_errors_are_skipped():
@@ -84,7 +86,7 @@ def test_a_long_subject_is_tried_again_with_its_last_two_words():
             return httpx.Response(200, json={"docs": docs})
         body = json.loads(request.content)
         asked.append(("web", body["query"]))
-        if body["query"] == "hair dresser online course":
+        if body["query"] == "hair dresser course":
             return httpx.Response(200, json={"results": [
                 {"url": "https://www.udemy.com/course/barbering-basics/", "title": "Barbering Basics", "content": ""}]})
         return httpx.Response(200, json={"results": []})
@@ -105,8 +107,8 @@ def test_a_short_subject_is_searched_once():
         return httpx.Response(200, json={"results": []})
 
     run(Settings(tavily_api_key="k"), handler)
-    # books, courses (each course site in turn, since none found any), articles
-    assert sorted(asked) == ["api.tavily.com"] * 6 + ["openlibrary.org"]
+    # books, courses (the open web and each course site at once), articles (as typed and as a guide)
+    assert sorted(asked) == ["api.tavily.com"] * 10 + ["openlibrary.org"]
 
 
 def test_blank_books_are_left_out_unless_asked_for():

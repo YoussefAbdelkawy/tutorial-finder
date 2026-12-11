@@ -52,9 +52,9 @@ from app.youtube_meta import decode_text, fetch_metadata, is_watchable
 
 log = logging.getLogger(__name__)
 
-MAX_RESULTS = 30
+MAX_RESULTS = 40
 MIN_PER_KIND = 3  # each of books, courses, articles and repos keeps this many places, when found
-PER_KIND = {"book": 5, "course": 4}  # books and courses are what people miss most: a few more places
+PER_KIND = {"book": 6, "course": 8, "article": 5}  # books and courses are what people miss most: a few more places
 
 
 def top_with_every_kind(ranked: list, limit: int = MAX_RESULTS, per_kind: int = MIN_PER_KIND) -> list:
