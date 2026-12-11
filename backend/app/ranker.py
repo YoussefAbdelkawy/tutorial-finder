@@ -183,11 +183,19 @@ def _is_book(item_id: str) -> bool:
     return item_id.startswith("book:")
 
 
+def _is_course(video_id: str) -> bool:
+    return video_id.startswith("course:")
+
+
+def _course_site(video_id: str) -> str:
+    return video_id.split(":", 1)[1].split("/", 1)[0] if _is_course(video_id) else ""
+
+
 def find_reuploads(videos: dict[str, VideoIn], mention_count: dict[str, int]) -> dict[str, str]:
     """Map each re-upload's ID to the copy we keep (the one with the most mentions)."""
     groups: dict[str, list[VideoIn]] = defaultdict(list)
     for v in videos.values():
-        if _title_key(v.title) and (v.duration_s or v.channel or _is_book(v.video_id)):
+        if _title_key(v.title) and (v.duration_s or v.channel or _is_book(v.video_id) or _is_course(v.video_id)):
             groups[_title_key(v.title)].append(v)
     alias: dict[str, str] = {}
     for copies in groups.values():
@@ -200,7 +208,9 @@ def find_reuploads(videos: dict[str, VideoIn], mention_count: dict[str, int]) ->
                 same_channel = bool(keep.channel) and (other.channel or "").lower() == keep.channel.lower()
                 # Two shop pages for one book (paperback and Kindle) are one result.
                 same_book = _is_book(keep.video_id) and _is_book(other.video_id)
-                if other.video_id not in alias and (same_length or same_channel or same_book):
+                # One course under two addresses on the same site (udemy.com/course/blendercourse and /ultimateblendercourse).
+                same_course = _is_course(keep.video_id) and _course_site(keep.video_id) == _course_site(other.video_id)
+                if other.video_id not in alias and (same_length or same_channel or same_book or same_course):
                     alias[other.video_id] = keep.video_id
     return alias
 
