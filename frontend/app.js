@@ -153,6 +153,53 @@ function said(item, cls) {
   return li;
 }
 
+// One side of what people said, on the card: a mark, the comment cut to two lines, where it was said.
+function side(item, cls) {
+  const p = document.createElement("p");
+  p.className = `side ${cls}`;
+  const mark = document.createElement("span");
+  mark.className = "side-mark";
+  mark.textContent = cls.startsWith("pro") ? "Liked" : cls.includes("serious") ? "Warning" : "Disliked";
+  const q = document.createElement("q");
+  q.textContent = item.text.replace(/^…/, "");
+  p.append(mark, q, source(item));
+  return p;
+}
+
+// The comments under Details: all of them, or only the helpful or the critical ones.
+function commentList(comments) {
+  const wrap = document.createElement("div");
+  wrap.className = "comments";
+  const good = comments.filter((q) => q.tone !== "against").length;
+  const bad = comments.length - good;
+  const bar = document.createElement("div");
+  bar.className = "comment-filter";
+  bar.setAttribute("role", "group");
+  bar.setAttribute("aria-label", "Show comments");
+  const ul = document.createElement("ul");
+  ul.className = "said";
+  comments.forEach((q) => {
+    const li = said(q, q.tone === "against" ? "said-con" : "said-pro");
+    li.dataset.tone = q.tone === "against" ? "con" : "pro";
+    ul.append(li);
+  });
+  const options = [["all", `All ${comments.length}`], ["pro", `Helpful ${good}`], ["con", `Critical ${bad}`]];
+  for (const [tone, label] of options) {
+    if ((tone === "pro" && !good) || (tone === "con" && !bad)) continue;
+    const b = document.createElement("button");
+    b.type = "button";
+    b.textContent = label;
+    b.setAttribute("aria-pressed", String(tone === "all"));
+    b.addEventListener("click", () => {
+      bar.querySelectorAll("button").forEach((x) => x.setAttribute("aria-pressed", String(x === b)));
+      ul.querySelectorAll("li").forEach((li) => { li.hidden = tone !== "all" && li.dataset.tone !== tone; });
+    });
+    bar.append(b);
+  }
+  wrap.append(heading("What people said"), ...(bar.childElementCount > 2 ? [bar] : []), ul);
+  return wrap;
+}
+
 // Where a result's picture can come from, best first. YouTube gives videos one; for the rest we
 // ask the site that hosts them (GitHub's preview card, the book cover by ISBN) before drawing a cover.
 function pictures(result, type) {
@@ -269,21 +316,21 @@ function card(result) {
   }
   // A book with ratings or reader counts already says how it's received: "nobody recommended it" is noise.
   const readerData = type === "book" && (info.ratings || info.readers || info.want);
-  if (!result.why || (!result.recommenders && readerData)) why.remove();
+  // The comment bar below says the same as a why made only of YouTube comments, so it isn't said twice.
+  const onlyComments = (result.sites || []).every((s) => s === "YouTube comments");
+  const hasBalance = isVideo(result) && result.viewers?.read && (result.viewers.for || result.viewers.against);
+  if (!result.why || (!result.recommenders && readerData) || (hasBalance && onlyComments)) why.remove();
 
   balance(node.querySelector(".why") || node.querySelector(".meta"), result);
 
-  const warnings = node.querySelector(".warnings");
-  (result.warnings || []).forEach((w) => warnings.append(said(w, "warning")));
-  if (!warnings.childElementCount) warnings.remove();
-
-  // The best quote shows; the rest wait under Details.
+  // One line for each side: the best thing people said, and the worst (a serious warning first).
+  // Each is cut to two lines; the full comments wait under Details.
   const [best, ...rest] = result.quotes || [];
-  const quote = node.querySelector(".quote");
-  if (best) {
-    quote.querySelector("p").textContent = best.text;
-    quote.querySelector("cite").append(source(best));
-  } else quote.remove();
+  const worst = (result.warnings || [])[0] || (result.problems || [])[0];
+  const sides = node.querySelector(".sides");
+  if (best) sides.append(side(best, "pro"));
+  if (worst) sides.append(side(worst, (result.warnings || []).length ? "con serious" : "con"));
+  if (!sides.childElementCount) sides.remove();
 
   const body = node.querySelector(".more-body");
   if (levelName && result.level_reason) { // why the level, also for phones where hover doesn't work
@@ -311,36 +358,25 @@ function card(result) {
   const chapters = (result.summary || []).some((p) => p.at != null) && type === "video";
   const covers = chapters ? "Chapters you can jump to" : type === "video" ? "What you'll learn in this video" : "What it covers";
   if (bullets.childElementCount) body.append(heading(covers), bullets);
-  // The people who had problems with it, together, so both sides sit next to each other.
-  // A complaint already shown as a warning above isn't repeated.
+  // Every comment in one list, good and bad marked, with buttons to show only one side.
   const key = (q) => `${q.url}\n${q.text}`;
-  const shownWarnings = new Set((result.warnings || []).map(key));
-  const problems = (result.problems || []).filter((q) => !shownWarnings.has(key(q)));
-  if (problems.length) {
-    const ul = document.createElement("ul");
-    ul.className = "said";
-    problems.forEach((q) => ul.append(said(q, "problem")));
-    body.append(heading(`Had problems (${problems.length})`), ul);
-  }
-  // Everything else people said, complaints not listed above included.
-  const listed = new Set([...shownWarnings, ...problems.map(key)]);
-  const others = [...rest.map((q) => ({ ...q, tone: "for" })), ...(result.more_quotes || [])]
-    .filter((q) => !listed.has(key(q)));
-  if (others.length) {
-    const against = others.filter((q) => q.tone === "against").length;
-    const ul = document.createElement("ul");
-    ul.className = "said";
-    others.forEach((q) => ul.append(said(q, q.tone === "against" ? "warning" : "quote-item")));
-    body.append(heading(`What people said (${others.length}${against ? `, ${against} critical` : ""})`), ul);
-  }
+  const seen = new Set();
+  const comments = [
+    ...(result.warnings || []).map((q) => ({ ...q, tone: "against" })),
+    ...(result.problems || []).map((q) => ({ ...q, tone: "against" })),
+    ...rest.map((q) => ({ ...q, tone: "for" })),
+    ...(result.more_quotes || []),
+  ].filter((q) => !seen.has(key(q)) && seen.add(key(q)));
+  const problems = comments.filter((q) => q.tone === "against");
+  if (comments.length) body.append(commentList(comments));
   const more = node.querySelector(".more");
   if (!body.childElementCount) more.remove();
   else {
     // Name what's inside: "What you'll learn, 2 problems and 3 more comments".
     const parts = [];
     if (bullets.childElementCount) parts.push("What you'll learn");
-    if (problems.length) parts.push(`${problems.length} problem${problems.length === 1 ? "" : "s"}`);
-    if (others.length) parts.push(`${others.length} more comment${others.length === 1 ? "" : "s"}`);
+    if (comments.length) parts.push(`${comments.length} comment${comments.length === 1 ? "" : "s"}`
+      + (problems.length ? ` (${problems.length} critical)` : ""));
     if (!parts.length) { // only the level's reason inside: the summary already says what it is
       parts.push(`Why it's ${guessed ? "probably " : ""}${result.level}`);
       body.querySelector("h3")?.remove();
@@ -367,22 +403,12 @@ function balance(after, result) {
   text.className = "balance-text";
   const up = document.createElement("b");
   up.className = "up";
-  up.textContent = `${v.for} said it helped`;
+  up.textContent = `${v.for} helped`;
   const down = document.createElement("b");
   down.className = v.against ? "down" : "none";
   down.textContent = `${v.against} had problems`;
-  text.append(up, " · ", down, ` · from ${v.read} comment${v.read === 1 ? "" : "s"} read (${good}% good)`);
+  text.append(up, " · ", down, ` · of ${v.read} comments read`);
   box.append(bar, text);
-  const warned = new Set((result.warnings || []).map((w) => w.text)); // a warning is already shown in red
-  const worst = (result.problems || []).find((q) => !warned.has(q.text));
-  if (worst) {
-    const p = document.createElement("p");
-    p.className = "complaint";
-    const q = document.createElement("q");
-    q.textContent = worst.text;
-    p.append("Main complaint: ", q, " ", source(worst));
-    box.append(p);
-  }
   after.after(box);
 }
 
