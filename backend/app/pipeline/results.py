@@ -168,6 +168,11 @@ def _aware(when: datetime | None) -> datetime | None:
     return when
 
 
+def is_saved(session: Session, query: str, settings: Settings) -> bool:
+    """True if this query was searched recently, so asking again costs nothing."""
+    return _recent_search(session, normalise(query.strip()), timedelta(seconds=settings.cache_ttl_seconds)) is not None
+
+
 def _recent_search(session: Session, query_fixed: str, max_age: timedelta) -> Search | None:
     """The newest finished search for this query that has saved results and isn't too old."""
     newest = session.scalars(

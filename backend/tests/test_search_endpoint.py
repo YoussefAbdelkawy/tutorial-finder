@@ -448,3 +448,40 @@ def test_comments_are_read_while_web_search_is_still_running(stream):
     assert first["final"] is False
     assert full["timings"]["comments_and_captions"] < 0.3  # already read while web search ran
     assert GIT in asked and asked.count(GIT) == 1  # read once, then reused from the cache
+
+
+def test_new_searches_are_limited_per_visitor_but_saved_ones_are_free(env):
+    client, _, _, settings = env
+    settings.new_searches_per_visitor = 2
+    assert client.get("/api/search", params={"q": "how to undo a git commit"}).status_code == 200
+    assert client.get("/api/search", params={"q": "git rebase"}).status_code == 200
+    refused = client.get("/api/search", params={"q": "git stash"})
+    assert refused.status_code == 429 and "already ran" in refused.json()["detail"]
+    assert int(refused.headers["Retry-After"]) > 0
+    for _ in range(5):  # asked before: answered from the saved results, never refused
+        assert client.get("/api/search", params={"q": "git rebase"}).status_code == 200
+    assert client.get("/api/search", params={"q": "git rebase", "fresh": "true"}).status_code == 429
+    other = client.get("/api/search", params={"q": "git stash"}, headers={"x-real-ip": "203.0.113.9"})
+    assert other.status_code == 200  # someone else still can
+
+
+def test_the_whole_site_has_an_hourly_ceiling(env):
+    client, _, _, settings = env
+    settings.new_searches_per_hour = 1
+    assert client.get("/api/search", params={"q": "how to undo a git commit"}).status_code == 200
+    second = client.get("/api/search", params={"q": "git stash"}, headers={"x-real-ip": "203.0.113.9"})
+    assert second.status_code == 429
+
+
+def test_stream_refuses_over_the_limit_before_streaming(stream):
+    client, _, _, settings = stream
+    settings.new_searches_per_visitor = 1
+    pages(client, "how to undo a git commit")
+    refused = client.get("/api/search/stream", params={"q": "git stash"})
+    assert refused.status_code == 429 and refused.json()["detail"].startswith("Lots of new searches")
+    assert len(pages(client, "how to undo a git commit")) == 1  # the saved one still opens
+
+
+def test_country_must_be_two_letters(env):
+    client, _, _, _ = env
+    assert client.get("/api/search", params={"q": "git stash", "country": "<s"}).status_code == 422

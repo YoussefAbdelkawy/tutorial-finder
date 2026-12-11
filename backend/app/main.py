@@ -7,13 +7,14 @@ from contextlib import asynccontextmanager
 from pathlib import Path
 
 import httpx
-from fastapi import Depends, FastAPI, HTTPException, Query
+from fastapi import Depends, FastAPI, HTTPException, Query, Request
 from fastapi.responses import StreamingResponse
 from fastapi.staticfiles import StaticFiles
 from sqlalchemy.orm import Session
 
 from app.config import Settings, get_settings
-from app.pipeline.results import find_videos
+from app.limits import check_new_search, client_ip
+from app.pipeline.results import find_videos, is_saved
 
 log = logging.getLogger(__name__)
 
@@ -97,10 +98,17 @@ def health(s: Settings = Depends(get_settings)) -> dict:
     }
 
 
+def limit_new_search(request: Request, session: Session, q: str, fresh: bool, s: Settings) -> None:
+    """A saved search is free; a new one (or fresh=true) counts against the limits in app/limits.py."""
+    if fresh or not is_saved(session, q, s):
+        check_new_search(session, client_ip(request), s)
+
+
 @app.get("/api/search")
 async def search(
+    request: Request,
     q: str = Query(..., min_length=2, max_length=200, description="What you want to learn"),
-    country: str | None = Query(None, min_length=2, max_length=2, description="Hide videos blocked here, e.g. EG"),
+    country: str | None = Query(None, pattern="^[A-Za-z]{2}$", description="Hide videos blocked here, e.g. EG"),
     fresh: bool = Query(False, description="Ignore saved results and search again"),
     s: Settings = Depends(get_settings),
     session: Session = Depends(get_db),
@@ -112,6 +120,7 @@ async def search(
     """Ranked videos and playlists for a query: most relevant first, then most trusted."""
     if len(q.strip()) < 2:
         raise HTTPException(status_code=422, detail="Type at least 2 characters.")
+    limit_new_search(request, session, q, fresh, s)
     page = await find_videos(session, q.strip(), client=client, settings=s, sources=sources, embedder=embedder,
                              country=country, use_cache=not fresh, claude_client=claude_client)
     return page.to_dict()
@@ -119,8 +128,9 @@ async def search(
 
 @app.get("/api/search/stream")
 async def search_stream(
+    request: Request,
     q: str = Query(..., min_length=2, max_length=200, description="What you want to learn"),
-    country: str | None = Query(None, min_length=2, max_length=2, description="Hide videos blocked here, e.g. EG"),
+    country: str | None = Query(None, pattern="^[A-Za-z]{2}$", description="Hide videos blocked here, e.g. EG"),
     fresh: bool = Query(False, description="Ignore saved results and search again"),
     s: Settings = Depends(get_settings),
     make_session=Depends(get_session_maker),
@@ -137,6 +147,13 @@ async def search_stream(
     """
     if len(q.strip()) < 2:
         raise HTTPException(status_code=422, detail="Type at least 2 characters.")
+    try:  # refused here, before the stream starts, so the page gets a clear 429
+        with make_session() as session:
+            limit_new_search(request, session, q, fresh, s)
+    except HTTPException:
+        raise
+    except Exception:  # noqa: BLE001 - database down: the search below reports it on its last line
+        log.exception("limit check for %r failed", q)
 
     async def lines() -> AsyncIterator[str]:
         queue: asyncio.Queue = asyncio.Queue()
