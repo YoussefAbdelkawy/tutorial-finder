@@ -28,6 +28,7 @@ above one nobody mentioned, and the card says nobody has recommended it yet.
 
 import asyncio
 import logging
+import os
 import re
 
 from app.cache import cached_fetch
@@ -55,7 +56,7 @@ BOOK_SHOPS = ("amazon.com", "goodreads.com", "barnesandnoble.com", "bookshop.org
 # "site: OR site:" came back empty for most topics ("claude online course": 0 results from both groups,
 # though Coursera, Udemy and Anthropic all have Claude courses), so the first search is the plain one a
 # person would make, keeping any page that is one course on any site; the two biggest shops come next.
-COURSE_SITE_GROUPS = ((), ("udemy.com", "coursera.org"))
+COURSE_SITE_GROUPS = ((), ("udemy.com",), ("skillshare.com",), ("coursera.org",))  # one site each: "site:a OR site:b" finds 0
 COURSE_SITES = ("udemy.com", "coursera.org", "skillshare.com", "domestika.org", "edx.org", "classcentral.com",
                 "masterclass.com", "futurelearn.com", "khanacademy.org")
 
@@ -122,12 +123,21 @@ def subject_variants(query: str) -> list[str]:
     return list(dict.fromkeys(v for v in variants if v))
 
 
+def same_word(a: str, b: str) -> bool:
+    """The same word in another form: "animate" and "animation", "paint" and "painting"."""
+    if a == b:
+        return True
+    common = len(os.path.commonprefix([a, b]))
+    return common >= max(4, min(len(a), len(b)) - 3)
+
+
 def names_subject(title: str, subject: str) -> bool:
     """True when the title has most of the subject's words, or all of them run together ("Hairdresser")."""
     wanted = core_words(subject)  # "build rag app": a RAG course names RAG, not building an app
     if not wanted:
         return False
-    if len(wanted & query_words(title)) >= TITLE_MATCH * len(wanted):
+    have = query_words(title)
+    if sum(any(same_word(w, h) for h in have) for w in wanted) >= TITLE_MATCH * len(wanted):
         return True
     joined = "".join(w for w in re.findall(r"[a-z0-9+#]+", subject.lower()) if w in wanted)
     return len(wanted) > 1 and joined in re.sub(r"[^a-z0-9+#]", "", title.lower())

@@ -105,8 +105,8 @@ def test_a_short_subject_is_searched_once():
         return httpx.Response(200, json={"results": []})
 
     run(Settings(tavily_api_key="k"), handler)
-    # books, courses (the second group of course sites too, since the first found none), articles
-    assert sorted(asked) == ["api.tavily.com"] * 4 + ["openlibrary.org"]
+    # books, courses (each course site in turn, since none found any), articles
+    assert sorted(asked) == ["api.tavily.com"] * 6 + ["openlibrary.org"]
 
 
 def test_blank_books_are_left_out_unless_asked_for():
@@ -153,3 +153,11 @@ def test_courses_are_first_looked_for_anywhere_on_the_web():
     assert courses == {"course:anthropic.skilljar.com/claude-101", "course:coursera.org/learn/claude-code-in-action",
                        "course:school.example.com/courses/claude-for-work"}
     assert ("claude online course", ("udemy.com", "coursera.org")) not in asked  # three found: no second search
+
+
+def test_a_course_names_the_subject_in_another_word_form():
+    from app.sources.resourcesearch import names_subject
+    assert names_subject("Blender Animation Masterclass", "animate blender")
+    assert names_subject("Watercolor Painting For Beginners", "watercolor paint")
+    assert not names_subject("Maya Animation Basics", "animate blender")
+    assert not names_subject("Art History 101", "artificial intelligence")
