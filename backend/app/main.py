@@ -15,6 +15,7 @@ from sqlalchemy.orm import Session
 from app.config import Settings, get_settings
 from app.limits import check_new_search, client_ip
 from app.pipeline.results import find_videos, is_saved
+from app.security import SecurityHeaders, safe_client, security_headers
 
 log = logging.getLogger(__name__)
 
@@ -37,6 +38,8 @@ async def lifespan(_app: FastAPI) -> AsyncIterator[None]:
 
 
 app = FastAPI(title="Tutorial Finder", version="0.1.0", lifespan=lifespan)
+FRONTEND = Path(__file__).resolve().parents[2] / "frontend"
+app.add_middleware(SecurityHeaders, headers=security_headers(FRONTEND / "index.html"))
 
 
 def get_db() -> Iterator[Session]:
@@ -47,7 +50,7 @@ def get_db() -> Iterator[Session]:
 
 
 async def get_http() -> AsyncIterator[httpx.AsyncClient]:
-    async with httpx.AsyncClient(follow_redirects=True) as client:
+    async with safe_client(follow_redirects=True) as client:
         yield client
 
 
@@ -61,7 +64,7 @@ def get_session_maker() -> Callable[[], Session]:
 
 def get_http_maker() -> Callable[[], httpx.AsyncClient]:
     """Makes the web client, for the same reason as get_session_maker."""
-    return lambda: httpx.AsyncClient(follow_redirects=True)
+    return lambda: safe_client(follow_redirects=True)
 
 
 def get_sources() -> None:
@@ -183,6 +186,5 @@ async def search_stream(
 
 
 # The search page (plain HTML, CSS and JS). Mounted last so /api/... routes win.
-FRONTEND = Path(__file__).resolve().parents[2] / "frontend"
 if FRONTEND.is_dir():
     app.mount("/", StaticFiles(directory=FRONTEND, html=True), name="frontend")
