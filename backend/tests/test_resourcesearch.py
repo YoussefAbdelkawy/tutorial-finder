@@ -163,3 +163,40 @@ def test_a_course_names_the_subject_in_another_word_form():
     assert names_subject("Watercolor Painting For Beginners", "watercolor paint")
     assert not names_subject("Maya Animation Basics", "animate blender")
     assert not names_subject("Art History 101", "artificial intelligence")
+
+
+def test_seasonal_activity_books_are_left_out_unless_asked_for():
+    from app.sources.resourcesearch import is_blank_book
+    assert is_blank_book("How to Draw Pixel Art Christmas", "pixel art")
+    assert is_blank_book("How to Draw Pixel Art Halloween", "pixel art")
+    assert not is_blank_book("Christmas Cookie Decorating Guide", "christmas cookie decorating")
+
+
+def test_google_books_finds_the_well_rated_books_with_the_key_in_a_header():
+    def handler(request):
+        if request.url.host == "www.googleapis.com":
+            assert request.headers["X-Goog-Api-Key"] == "books-key" and "key" not in request.url.params
+            return httpx.Response(200, json={"items": [
+                {"id": "a1", "volumeInfo": {"title": "Sand Art Basics", "ratingsCount": 2, "averageRating": 4}},
+                {"id": "b2", "volumeInfo": {"title": "Sand Art Masterclass", "authors": ["Ann Lee"],
+                                            "ratingsCount": 90, "averageRating": 4.5, "publishedDate": "2019-01-01"}},
+                {"id": "b3", "volumeInfo": {"title": "Sand Art Masterclass", "ratingsCount": 1}},  # another edition
+                {"id": "c3", "volumeInfo": {"title": "Sand Art Halloween"}},
+                {"id": "d4", "volumeInfo": {"title": "The Sand Art Murders", "categories": ["Fiction"]}},
+                {"id": "e5", "volumeInfo": {"title": "Cooking Pasta"}},
+            ]})
+        return httpx.Response(200, json={"docs": []})
+
+    mentions = run(Settings(_env_file=None, tavily_api_key="", serper_api_key="", google_books_key="books-key"), handler)
+    assert [m.video_id for m in mentions] == ["book:books.google.com/books?id=b2", "book:books.google.com/books?id=a1"]
+    assert "[rated 4.5 from 90 ratings]" in mentions[0].text_snippet and "by Ann Lee (2019)" in mentions[0].text_snippet
+
+
+def test_google_books_failing_leaves_the_rest():
+    def handler(request):
+        if request.url.host == "www.googleapis.com":
+            return httpx.Response(403, json={})
+        return httpx.Response(200, json={"docs": [{"key": "/works/OL1W", "title": "Sand Art"}]})
+
+    mentions = run(Settings(_env_file=None, tavily_api_key="", serper_api_key="", youtube_api_key="yt"), handler)
+    assert [m.video_id for m in mentions] == ["book:openlibrary.org/works/OL1W"]
