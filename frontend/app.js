@@ -164,6 +164,18 @@ function side(item, cls) {
   const q = document.createElement("q");
   q.textContent = item.text.replace(/^…/, "");
   p.append(mark, q, source(item));
+  // Cut to two lines; a tap (or Enter) opens the whole comment and closes it again.
+  q.tabIndex = 0;
+  q.setAttribute("role", "button");
+  q.setAttribute("aria-expanded", "false");
+  q.title = "Show the whole comment";
+  const toggle = () => {
+    const open = p.classList.toggle("open");
+    q.setAttribute("aria-expanded", String(open));
+    q.title = open ? "Show less" : "Show the whole comment";
+  };
+  q.addEventListener("click", toggle);
+  q.addEventListener("keydown", (e) => { if (e.key === "Enter" || e.key === " ") { e.preventDefault(); toggle(); } });
   return p;
 }
 
@@ -197,7 +209,7 @@ function commentList(comments) {
     });
     bar.append(b);
   }
-  wrap.append(heading("What people said"), ...(bar.childElementCount > 2 ? [bar] : []), ul);
+  wrap.append(...(bar.childElementCount > 2 ? [bar] : []), ul);
   return wrap;
 }
 
@@ -333,7 +345,7 @@ function card(result) {
   if (worst) sides.append(side(worst, (result.warnings || []).length ? "con serious" : "con"));
   if (!sides.childElementCount) sides.remove();
 
-  const body = node.querySelector(".more-body");
+  const body = node.querySelector(".more > .more-body");
   if (levelName && result.level_reason) { // why the level, also for phones where hover doesn't work
     const reason = document.createElement("p");
     reason.className = "level-reason";
@@ -369,15 +381,21 @@ function card(result) {
     ...(result.more_quotes || []),
   ].filter((q) => !seen.has(key(q)) && seen.add(key(q)));
   const problems = comments.filter((q) => q.tone === "against");
-  if (comments.length) body.append(commentList(comments));
+  const talk = node.querySelector(".comments-more");
+  if (comments.length) {
+    const good = comments.length - problems.length;
+    const bits = [`See all ${comments.length} comment${comments.length === 1 ? "" : "s"}`];
+    if (good) bits.push(`${good} helpful`);
+    if (problems.length) bits.push(`${problems.length} critical`);
+    talk.querySelector("summary").textContent = bits.join(" · ");
+    talk.querySelector(".more-body").append(commentList(comments));
+  } else talk.remove();
   const more = node.querySelector(".more");
   if (!body.childElementCount) more.remove();
   else {
     // Name what's inside: "What you'll learn, 2 problems and 3 more comments".
     const parts = [];
     if (bullets.childElementCount) parts.push("What you'll learn");
-    if (comments.length) parts.push(`${comments.length} comment${comments.length === 1 ? "" : "s"}`
-      + (problems.length ? ` (${problems.length} critical)` : ""));
     if (!parts.length) { // only the level's reason inside: the summary already says what it is
       parts.push(`Why it's ${guessed ? "probably " : ""}${result.level}`);
       body.querySelector("h3")?.remove();
