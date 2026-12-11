@@ -134,9 +134,19 @@ function facts(result) {
   return parts;
 }
 
+// Links come from other people's comments and pages: only ever open web addresses, never javascript: or data:.
+function safeHref(url) {
+  try {
+    const parsed = new URL(url, location.href);
+    return parsed.protocol === "https:" || parsed.protocol === "http:" ? parsed.href : "#";
+  } catch {
+    return "#";
+  }
+}
+
 function source(item) {
   const from = document.createElement("a");
-  from.href = item.url;
+  from.href = safeHref(item.url);
   from.target = "_blank";
   from.rel = "noopener";
   from.textContent = item.site;
@@ -271,7 +281,7 @@ function picture(thumb, result, type) {
 
 function card(result) {
   const node = template.content.firstElementChild.cloneNode(true);
-  const url = result.url;
+  const url = safeHref(result.url);
   const type = kindOf(result);
   node.dataset.kind = type;
   const thumb = node.querySelector(".thumb");
