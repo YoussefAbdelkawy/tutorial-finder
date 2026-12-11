@@ -159,7 +159,8 @@ function side(item, cls) {
   p.className = `side ${cls}`;
   const mark = document.createElement("span");
   mark.className = "side-mark";
-  mark.textContent = cls.startsWith("pro") ? "Liked" : cls.includes("serious") ? "Warning" : "Disliked";
+  const viewer = item.site === "YouTube comments"; // a web page recommends; a viewer likes or dislikes
+  mark.textContent = cls.startsWith("pro") ? (viewer ? "Liked" : "Recommended") : cls.includes("serious") ? "Warning" : "Disliked";
   const q = document.createElement("q");
   q.textContent = item.text.replace(/^…/, "");
   p.append(mark, q, source(item));
