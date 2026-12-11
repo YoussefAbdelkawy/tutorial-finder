@@ -378,3 +378,13 @@ def test_outdated_said_of_something_else_is_not_a_warning():
     from app.ranker import is_serious
     assert not is_serious("Animation, modelling, etc will become like any other outdated skill")
     assert is_serious("this is outdated, the menu moved")
+
+
+def test_one_course_under_two_addresses_is_one_card():
+    from app.ranker import find_reuploads
+    title = "Learn 3D Animation - The Ultimate Blender A-Z Guide"
+    videos = {i: VideoIn(i, title=title) for i in ("course:udemy.com/course/blendercourse",
+                                                    "course:udemy.com/course/ultimateblendercourse",
+                                                    "course:skillshare.com/en/classes/x")}
+    alias = find_reuploads(videos, {})
+    assert list(alias) == ["course:udemy.com/course/ultimateblendercourse"]
