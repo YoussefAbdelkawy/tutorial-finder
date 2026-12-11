@@ -5,7 +5,7 @@ version = "0.1.0"
 requires-python = ">=3.12,<3.13"
 # backend/requirements.txt plus the PyTorch-free relevance model (backend/requirements-onnx.txt).
 dependencies = [
-    "fastapi==0.115.6",
+    "fastapi==0.167.0",
     "uvicorn[standard]==0.34.0",
     "pydantic-settings==2.7.1",
     "sqlalchemy==2.0.36",
