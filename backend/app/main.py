@@ -8,14 +8,15 @@ from pathlib import Path
 
 import httpx
 from fastapi import Depends, FastAPI, HTTPException, Query, Request
-from fastapi.responses import StreamingResponse
+from fastapi.responses import JSONResponse, StreamingResponse
 from fastapi.staticfiles import StaticFiles
 from sqlalchemy.orm import Session
 
 from app.config import Settings, get_settings
-from app.limits import check_new_search, client_ip
+from app.limits import check_lookup, check_new_search, client_ip
 from app.pipeline.results import find_videos, is_saved
 from app.security import SecurityHeaders, safe_client, security_headers
+from app.why import ID, MAX_IDS, lookup
 
 log = logging.getLogger(__name__)
 
@@ -99,6 +100,29 @@ def health(s: Settings = Depends(get_settings)) -> dict:
             "reddit": bool(s.reddit_client_id and s.reddit_client_secret),
         },
     }
+
+
+EXTENSION_ORIGIN = "https://www.youtube.com"
+
+
+@app.get("/api/why")
+def why(
+    request: Request,
+    ids: str = Query(..., description=f"Up to {MAX_IDS} YouTube video ids, comma separated"),
+    s: Settings = Depends(get_settings),
+    session: Session = Depends(get_db),
+) -> JSONResponse:
+    """What earlier searches saved about these videos. Never searches, never calls another service."""
+    wanted = list(dict.fromkeys(i.strip() for i in ids.split(",") if i.strip()))
+    if not wanted or len(wanted) > MAX_IDS:
+        raise HTTPException(422, f"Give 1 to {MAX_IDS} video ids.")
+    if not all(ID.match(i) for i in wanted):
+        raise HTTPException(422, "Video ids are 11 letters, digits, - or _.")
+    check_lookup(client_ip(request), s)
+    headers = {"Cache-Control": "public, max-age=300", "Vary": "Origin"}
+    if request.headers.get("origin") == EXTENSION_ORIGIN:  # the extension runs on YouTube pages
+        headers["Access-Control-Allow-Origin"] = EXTENSION_ORIGIN
+    return JSONResponse({"results": lookup(session, wanted)}, headers=headers)
 
 
 def limit_new_search(request: Request, session: Session, q: str, fresh: bool, s: Settings) -> None:

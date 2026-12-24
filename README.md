@@ -166,6 +166,16 @@ Reddit is reached only through web search results, never scraped.
 
 ## Developer notes
 
+### Looking up saved results: `GET /api/why?ids=ID1,ID2,...`
+
+For the browser extension. Give 1 to 30 YouTube video ids (11 characters each; anything else is a 422).
+It reads only results that earlier searches already saved: no search, no YouTube or web calls, no writes.
+For each id we know it returns the best-scoring saved row:
+`{id, why, recommenders, sites, best_quote, warning, level, search_query}` (quote and warning carry
+`text`, `author`, `site`, `url`, or `null`). Unknown ids are left out. Each visitor gets
+`LOOKUPS_PER_MINUTE` (60) lookups a minute, then a 429. Answers are cached for 5 minutes, and only pages
+on `https://www.youtube.com` may read them from the browser (CORS).
+
 ### Run the API server in PyCharm
 
 1. Create a virtual environment for the backend. In PyCharm: Settings, Project,
