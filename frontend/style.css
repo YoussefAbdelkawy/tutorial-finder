@@ -344,3 +344,26 @@ button { touch-action: manipulation; }
 .mylist-items a { flex: 1 1 14rem; min-width: 0; overflow-wrap: anywhere; font-weight: 700; }
 .mylist-type { color: var(--muted); font-size: .875rem; }
 .listing main > :not(.mine):not(.mylist) { display: none; }
+
+/* Compare two results: the toggle on a card, the bar, and the side-by-side dialog. Existing colours only. */
+.compare-pick { margin-top: .5rem; border-radius: 999px; padding: 0 .85rem; border: 1px solid var(--line); color: var(--muted); font-weight: 400; }
+.compare-pick:hover { color: var(--ink); border-color: var(--faint); text-decoration: none; }
+.compare-pick[aria-pressed="true"] { background: var(--accent-soft); border-color: var(--accent); color: var(--accent); font-weight: 700; }
+.compare-bar { position: sticky; bottom: 0; display: flex; align-items: center; justify-content: center; gap: 1rem; padding: .75rem 1rem; margin-top: 1rem; background: var(--surface); border-top: 1px solid var(--line); }
+.compare-go { min-height: 2.5rem; padding: 0 1.1rem; border: 0; border-radius: 999px; background: var(--ink); color: var(--surface); font-weight: 700; cursor: pointer; }
+.compare { width: min(60rem, calc(100% - 2rem)); max-height: calc(100dvh - 2rem); overflow: auto; padding: 1.25rem 1.5rem; border: 1px solid var(--line); border-radius: 16px; background: var(--surface); color: var(--ink); }
+.compare h2 { margin: 0 0 .75rem; font: 800 1.375rem/1.2 var(--display); }
+.compare-table { width: 100%; border-collapse: collapse; table-layout: fixed; }
+.compare-table th, .compare-table td { padding: .65rem .75rem; text-align: left; vertical-align: top; border-top: 1px solid var(--line); overflow-wrap: anywhere; }
+.compare-table thead th, .compare-table thead td { border-top: 0; }
+.compare-table tbody th { width: 9rem; color: var(--muted); font-size: .875rem; font-weight: 700; }
+.compare-table small { display: block; color: var(--faint); }
+.compare-table q { quotes: none; }
+@media (max-width: 640px) {
+  .compare-table, .compare-table tbody, .compare-table tr, .compare-table th, .compare-table td { display: block; width: auto; }
+  .compare-table thead td { display: none; }
+  .compare-table thead tr { display: block; }
+  .compare-table tbody tr { border-top: 1px solid var(--line); padding: .5rem 0; }
+  .compare-table tbody th, .compare-table td { border: 0; padding: .15rem 0; }
+  .compare-table tbody td::before { content: attr(data-for) ": "; font-weight: 700; color: var(--muted); }
+}
