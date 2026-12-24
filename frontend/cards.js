@@ -78,6 +78,7 @@ function card(result) {
   const a = node.querySelector(".title a");
   a.href = url;
   a.textContent = result.title || (isVideo(result) ? (result.is_playlist ? "YouTube playlist" : "YouTube video") : host(url));
+  node.querySelector(".title").after(saveButton(result));
 
   // One quiet line: where it's from, what it is, then the facts.
   const meta = node.querySelector(".meta");

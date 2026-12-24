@@ -57,6 +57,7 @@ function syncUrl() {
 
 function render() {
   syncUrl();
+  syncSaved();
   const on = videoFilters();
   const shown = current.filter((r) => passes(r, on));
   list.replaceChildren(...shown.map(card));
