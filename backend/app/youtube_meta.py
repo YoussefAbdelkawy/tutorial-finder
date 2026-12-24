@@ -85,7 +85,7 @@ async def fetch_metadata(
 
 
 COUNTS_SINCE = datetime(2026, 12, 8, 13, 0, tzinfo=UTC)  # when like_count and comment_count started being saved
-SUMMARY_SINCE = datetime(2026, 12, 9, 6, 0, tzinfo=UTC)  # when summaries stopped quoting sales talk
+SUMMARY_SINCE = datetime(2026, 12, 9, 14, 0, tzinfo=UTC)  # when summaries stopped quoting socials and channel blurbs
 
 
 def _is_fresh(row: Video, fresh_after: datetime) -> bool:
