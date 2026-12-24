@@ -47,6 +47,7 @@ class Settings(BaseSettings):
     new_searches_window_s: int = 600
     new_searches_per_hour: int = 40  # for the whole site
     new_searches_per_day: int = 150
+    lookups_per_minute: int = 60  # per visitor, for /api/why (saved results only, no API credits)
     transcript_jumps: bool = True  # open top results at the moment the captions match the query
 
 

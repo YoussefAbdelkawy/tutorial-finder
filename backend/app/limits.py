@@ -61,7 +61,26 @@ def check_new_search(session: Session, ip: str, settings: Settings, now: float |
         _recent[ip].append(now)
 
 
+_lookups: dict[str, deque[float]] = defaultdict(deque)
+
+
+def check_lookup(ip: str, settings: Settings, now: float | None = None) -> None:
+    """Raise 429 if this visitor already made lookups_per_minute saved-result lookups in the last minute."""
+    now = time.time() if now is None else now
+    with _lock:
+        if len(_lookups) > _MAX_VISITORS:
+            _lookups.clear()
+        mine = _lookups[ip]
+        while mine and mine[0] <= now - 60:
+            mine.popleft()
+        if len(mine) >= settings.lookups_per_minute:
+            raise HTTPException(429, "Too many lookups. Try again in a minute.",
+                                headers={"Retry-After": str(int(mine[0] + 60 - now) + 1)})
+        mine.append(now)
+
+
 def reset() -> None:
     """Forget every visitor (tests)."""
     with _lock:
         _recent.clear()
+        _lookups.clear()
