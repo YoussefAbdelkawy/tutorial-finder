@@ -27,3 +27,9 @@ def fresh_limits():
     limits.reset()
     yield
     limits.reset()
+
+
+@pytest.fixture(autouse=True)
+def no_sentiment_model(monkeypatch):
+    """Votes use the rules only, whether or not the sentiment model is downloaded on this machine."""
+    monkeypatch.setattr("app.votes.default_scorer", lambda: None)
