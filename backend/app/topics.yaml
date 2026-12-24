@@ -79,11 +79,12 @@ topics:
     awesome_lists: [rossant/awesome-math, Developer-Y/cs-video-courses]
 
   music:
-    keywords: [guitar, piano, music, chords, singing, drums, ableton, fl studio, mixing]
-    stackexchange_sites: [music]
+    keywords: [guitar, piano, music, chords, singing, drums, ableton, fl studio, mixing, bass, violin, ukulele, songwriting,
+               music theory, music production, beat making, mastering, vocals, vocal]
+    stackexchange_sites: [music, sound]
     subreddits: [guitarlessons, piano, WeAreTheMusicMakers]
-    discourse_forums: []
-    awesome_lists: [sfischer13/awesome-guitar]
+    discourse_forums: [https://forum.audacityteam.org, https://discourse.ardour.org, https://forum.renoise.com]
+    awesome_lists: [sfischer13/awesome-guitar, grades2018/best-music-theory-resources, ad-si/awesome-music-production]
 
   comedy:
     keywords: [stand-up, standup, comedy, comedian, improv]
@@ -93,10 +94,11 @@ topics:
     awesome_lists: []
 
   cooking:
-    keywords: [cook, cooking, recipe, recipes, bake, baking, knife, bread, sourdough, ramen, noodles, pasta, steak, meal, chef, kitchen]
+    keywords: [cook, cooking, recipe, recipes, bake, baking, knife, bread, sourdough, ramen, noodles, pasta, steak, meal, chef, kitchen,
+               dough, pizza, grilling, sous vide, barbecue, bbq, coffee, espresso]
     stackexchange_sites: [cooking]
     subreddits: [Cooking, AskCulinary, Breadit]
-    discourse_forums: []
+    discourse_forums: [https://community.anovaculinary.com]
     awesome_lists: []
 
   design:
@@ -147,18 +149,21 @@ topics:
     awesome_lists: []
 
   fitness:
-    keywords: [workout, gym, strength, squat, deadlift, pull up, push up, running, yoga, fitness, calisthenics]
-    stackexchange_sites: [fitness]
-    subreddits: [Fitness, bodyweightfitness, running, yoga]
-    discourse_forums: []
+    keywords: [workout, gym, strength, squat, deadlift, pull up, push up, running, yoga, fitness, calisthenics, couch to 5k, 5k, 10k,
+               marathon, half marathon, jogging, cardio, hiit, stretching, pilates, lifting, bench press, martial arts, boxing]
+    stackexchange_sites: [fitness, martialarts]
+    subreddits: [Fitness, bodyweightfitness, running, yoga, C25K]
+    discourse_forums: [https://forum.intervals.icu, https://forums.zwift.com]
     awesome_lists: []
 
   languages:
-    keywords: [language, languages, fluent, fluency, japanese, spanish, french, german, korean, chinese, mandarin, hangul, grammar, pronunciation, vocabulary]
-    stackexchange_sites: [japanese, spanish, french, german, korean, chinese, languagelearning]
+    keywords: [language, languages, fluent, fluency, japanese, spanish, french, german, korean, chinese, mandarin, hangul, grammar, pronunciation, vocabulary,
+               italian, portuguese, russian, latin, learn english, esl, kanji, flashcards]
+    # Only the first 3 sites are searched (plus any site named in the query), so the general ones come first.
+    stackexchange_sites: [languagelearning, ell, japanese, spanish, french, german, korean, chinese, italian, russian, portuguese, latin]
     subreddits: [languagelearning, LearnJapanese, Spanish, French]
-    discourse_forums: []
-    awesome_lists: []
+    discourse_forums: [https://forums.ankiweb.net, https://community.wanikani.com]
+    awesome_lists: [Vuizur/awesome-language-learning, jqhoogland/awesome-language-learning]
 
   gaming:
     changes_fast: true
@@ -177,10 +182,11 @@ topics:
     awesome_lists: [Developer-Y/cs-video-courses]
 
   crafts:
-    keywords: [woodworking, knitting, crochet, sewing, watercolor, painting, pottery, photography, rubik's cube]
-    stackexchange_sites: [woodworking, crafts, photo, diy]
+    keywords: [woodworking, knitting, knit, crochet, sewing, sew, embroidery, quilting, weaving, calligraphy, origami, watercolor, painting, pottery,
+               ceramics, leatherwork, photography, camera, lightroom, laser cutting, 3d printing, rubik's cube]
+    stackexchange_sites: [crafts, diy, woodworking, photo]
     subreddits: [woodworking, knitting, Watercolor, photography, Cubers]
-    discourse_forums: []
+    discourse_forums: [https://discuss.pixls.us, https://community.carbide3d.com, https://community.glowforge.com]
     awesome_lists: []
 
   careers:
