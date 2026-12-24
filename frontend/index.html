@@ -92,9 +92,11 @@
             <p class="pop-note">Books, courses and other links stay in the list.</p>
           </fieldset>
         </details>
+        <button type="button" id="path-toggle" class="tab" aria-pressed="false">Learning path</button>
         <button type="button" id="clear" class="clear" hidden>Clear filters</button>
       </div>
     </div>
+    <p id="path-note" class="level-note" role="status" hidden>Not enough different levels found for a path, so here is the normal list.</p>
 
     <div class="statusbar">
       <div id="status" class="status" role="status" aria-live="polite"></div>
@@ -152,6 +154,7 @@
   <script src="results.js"></script>
   <script src="saved.js"></script>
   <script src="compare.js"></script>
+  <script src="path.js"></script>
   <script src="events.js"></script>
   <script src="search.js"></script>
   <script src="extras.js"></script>

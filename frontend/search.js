@@ -27,6 +27,7 @@ async function search(query, push = true) {
       fixedNote = fixed;
       current = page.results;
       if (!shown) { // a filter picked on the first results stays on when the full list arrives
+        pathOn = asked.get("path") === "1";
         level = LEVELS.includes(asked.get("level")) ? asked.get("level") : "";
         kind = TABS.some(([value]) => value === asked.get("type")) ? asked.get("type") : "";
         videoBox.querySelectorAll("input").forEach((box) => { box.checked = false; });
@@ -43,7 +44,7 @@ async function search(query, push = true) {
       } else {
         showProgress(null);
         list.removeAttribute("aria-busy");
-        setStatus(page.results.length ? `${counted(page.results)}${fixed}, best match first.` : `Nothing found${fixed}.`);
+        if (!pathShown) setStatus(page.results.length ? `${counted(page.results)}${fixed}, best match first.` : `Nothing found${fixed}.`);
         showNote(page.sources);
       }
       shown = true;
