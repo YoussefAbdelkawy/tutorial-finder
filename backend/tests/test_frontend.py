@@ -19,6 +19,12 @@ def test_every_script_the_page_loads_is_served(client):
         assert client.get("/" + name).status_code == 200, name
 
 
+def test_the_page_loads_the_saved_list_script_after_the_results_script(client):
+    scripts = re.findall(r'<script src="([^"]+)"', client.get("/").text)
+    assert scripts.index("saved.js") > scripts.index("results.js")  # results.js calls syncSaved()
+    assert 'id="my-list"' in client.get("/").text and client.get("/saved.js").status_code == 200
+
+
 def test_api_routes_still_win_over_the_page(client):
     assert client.get("/api/health").json()["ok"] is True
 
