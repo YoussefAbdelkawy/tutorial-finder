@@ -22,6 +22,32 @@ def test_real_map_detects_new_topics(query, topic):
 
 
 @pytest.mark.parametrize(
+    ("query", "topic"),
+    [("learn guitar", "music"), ("how to bake sourdough", "cooking"), ("couch to 5k", "fitness"),
+     ("learn Spanish", "languages"), ("learn to knit", "crafts"), ("how to mix vocals", "music"),
+     ("photography composition tips", "crafts"), ("how to cook steak perfectly", "cooking")],
+)
+def test_everyday_learning_queries_reach_their_topic(query, topic):
+    from app.topics import load_topics
+
+    found = load_topics().detect(query)
+    assert found.name == topic and not found.tech  # no Hacker News or dev.to for these
+
+
+def test_every_listed_source_is_written_the_way_its_connector_reads_it():
+    import re
+
+    from app.sources.discourse import MAX_FORUMS
+    from app.topics import load_topics
+
+    for topic in [*load_topics().topics.values(), load_topics().default]:
+        assert len(topic.discourse_forums) <= MAX_FORUMS, topic.name  # the connector reads only the first few
+        assert all(re.fullmatch(r"https://[\w.-]+", f) for f in topic.discourse_forums), topic.name
+        assert all(re.fullmatch(r"[\w.-]+/[\w.-]+(/[\w./-]+)?", a) for a in topic.awesome_lists), topic.name
+        assert all(re.fullmatch(r"[a-z]+", site) for site in topic.stackexchange_sites), topic.name
+
+
+@pytest.mark.parametrize(
     ("query", "topic", "tech"),
     [
         ("how to make ramen from scratch", "cooking", False),  # was getting "build an LLM from scratch"
