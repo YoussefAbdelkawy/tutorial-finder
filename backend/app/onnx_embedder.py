@@ -46,10 +46,10 @@ def model_dir(name: str, cache_dir: str = "") -> Path:
         return Path(tempfile.gettempdir()) / "models" / name.replace("/", "--")
 
 
-def download(name: str, folder: Path, timeout: float = 120.0) -> None:
+def download(name: str, folder: Path, timeout: float = 120.0, files: Sequence[str] = FILES) -> None:
     """Fetch the ONNX file and tokenizer from Hugging Face, unless they are already there."""
     folder.mkdir(parents=True, exist_ok=True)
-    for file in FILES:
+    for file in files:
         path = folder / file
         if path.is_file():
             continue
