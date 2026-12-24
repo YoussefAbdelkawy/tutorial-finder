@@ -1,4 +1,5 @@
 import asyncio
+import json
 
 import httpx
 from sqlalchemy import create_engine
@@ -66,3 +67,14 @@ def test_run_compares_both_sides_and_writes_a_report(monkeypatch, tmp_path):
     benchmark.write_html(rows, out)
     page = out.read_text(encoding="utf-8")
     assert "Funny cats" in page and "class=off" in page and "Golf swing basics &amp; drills" in page
+
+
+def test_offline_scores_have_not_dropped_below_the_baseline():
+    baseline = json.loads(benchmark.BASELINE.read_text(encoding="utf-8"))
+    scores = benchmark.offline_scores()
+    dropped = {k: (baseline[k], scores[k]) for k in baseline if scores[k] < baseline[k] - 2}
+    assert not dropped, (
+        f"Search quality dropped more than 2 points below the baseline (baseline, now): {dropped}. "
+        "If ranking was meant to change, refresh the baseline on purpose: "
+        "python -m app.benchmark --offline --write-baseline, and commit benchmark_baseline.json."
+    )

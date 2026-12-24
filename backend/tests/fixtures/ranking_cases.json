@@ -1,0 +1,1745 @@
+{
+ "levels": [
+  {
+   "title": "Python for Absolute Beginners",
+   "level": "beginner"
+  },
+  {
+   "title": "Git Tutorial for Beginners: Learn Git in 1 Hour",
+   "level": "beginner"
+  },
+  {
+   "title": "Docker Crash Course",
+   "level": "beginner"
+  },
+  {
+   "title": "Linear Algebra 101",
+   "level": "beginner"
+  },
+  {
+   "title": "Intermediate Python: decorators and generators",
+   "level": "intermediate"
+  },
+  {
+   "title": "React Best Practices",
+   "level": "intermediate"
+  },
+  {
+   "title": "Advanced TypeScript patterns",
+   "level": "advanced"
+  },
+  {
+   "title": "Git internals: how objects are stored",
+   "level": "advanced"
+  },
+  {
+   "title": "A deep dive into the Python GIL",
+   "level": "advanced"
+  },
+  {
+   "title": "How to fix a merge conflict",
+   "level": "unclear"
+  },
+  {
+   "title": "Rick Astley - Never Gonna Give You Up",
+   "level": "unclear"
+  },
+  {
+   "title": "Hairdresser Master Class | Episode 1",
+   "level": "unclear"
+  },
+  {
+   "title": "How to advance your career as a barber",
+   "level": "unclear"
+  },
+  {
+   "title": "SQL joins explained for beginners",
+   "level": "beginner"
+  },
+  {
+   "title": "Figma UI design basics: a beginner course",
+   "level": "beginner"
+  },
+  {
+   "title": "Advanced SQL window functions",
+   "level": "advanced"
+  }
+ ],
+ "ranking": [
+  {
+   "query": "how to undo a git commit",
+   "videos": {
+    "best": {
+     "relevance": 0.95
+    },
+    "good": {
+     "relevance": 0.9
+    },
+    "offtopic": {
+     "relevance": 0.2
+    },
+    "warned": {
+     "relevance": 0.92
+    }
+   },
+   "mentions": [
+    {
+     "video": "best",
+     "author": "fan0",
+     "vote": "for"
+    },
+    {
+     "video": "best",
+     "author": "fan1",
+     "vote": "for"
+    },
+    {
+     "video": "best",
+     "author": "fan2",
+     "vote": "for"
+    },
+    {
+     "video": "good",
+     "author": "fan0",
+     "vote": "for"
+    },
+    {
+     "video": "good",
+     "author": "fan1",
+     "vote": "for"
+    },
+    {
+     "video": "offtopic",
+     "author": "pop0",
+     "vote": "for"
+    },
+    {
+     "video": "offtopic",
+     "author": "pop1",
+     "vote": "for"
+    },
+    {
+     "video": "offtopic",
+     "author": "pop2",
+     "vote": "for"
+    },
+    {
+     "video": "offtopic",
+     "author": "pop3",
+     "vote": "for"
+    },
+    {
+     "video": "offtopic",
+     "author": "pop4",
+     "vote": "for"
+    },
+    {
+     "video": "offtopic",
+     "author": "pop5",
+     "vote": "for"
+    },
+    {
+     "video": "offtopic",
+     "author": "pop6",
+     "vote": "for"
+    },
+    {
+     "video": "offtopic",
+     "author": "pop7",
+     "vote": "for"
+    },
+    {
+     "video": "offtopic",
+     "author": "pop8",
+     "vote": "for"
+    },
+    {
+     "video": "offtopic",
+     "author": "pop9",
+     "vote": "for"
+    },
+    {
+     "video": "offtopic",
+     "author": "pop10",
+     "vote": "for"
+    },
+    {
+     "video": "offtopic",
+     "author": "pop11",
+     "vote": "for"
+    },
+    {
+     "video": "offtopic",
+     "author": "pop12",
+     "vote": "for"
+    },
+    {
+     "video": "offtopic",
+     "author": "pop13",
+     "vote": "for"
+    },
+    {
+     "video": "offtopic",
+     "author": "pop14",
+     "vote": "for"
+    },
+    {
+     "video": "offtopic",
+     "author": "pop15",
+     "vote": "for"
+    },
+    {
+     "video": "offtopic",
+     "author": "pop16",
+     "vote": "for"
+    },
+    {
+     "video": "offtopic",
+     "author": "pop17",
+     "vote": "for"
+    },
+    {
+     "video": "offtopic",
+     "author": "pop18",
+     "vote": "for"
+    },
+    {
+     "video": "offtopic",
+     "author": "pop19",
+     "vote": "for"
+    },
+    {
+     "video": "warned",
+     "author": "a",
+     "vote": "for"
+    },
+    {
+     "video": "warned",
+     "author": "b",
+     "vote": "against"
+    },
+    {
+     "video": "warned",
+     "author": "c",
+     "vote": "against"
+    }
+   ],
+   "expected_top": [
+    "best",
+    "good"
+   ]
+  },
+  {
+   "query": "learn python for beginners",
+   "videos": {
+    "best": {
+     "relevance": 0.95
+    },
+    "good": {
+     "relevance": 0.9
+    },
+    "offtopic": {
+     "relevance": 0.2
+    },
+    "warned": {
+     "relevance": 0.92
+    }
+   },
+   "mentions": [
+    {
+     "video": "best",
+     "author": "fan0",
+     "vote": "for"
+    },
+    {
+     "video": "best",
+     "author": "fan1",
+     "vote": "for"
+    },
+    {
+     "video": "best",
+     "author": "fan2",
+     "vote": "for"
+    },
+    {
+     "video": "best",
+     "author": "fan3",
+     "vote": "for"
+    },
+    {
+     "video": "good",
+     "author": "fan0",
+     "vote": "for"
+    },
+    {
+     "video": "good",
+     "author": "fan1",
+     "vote": "for"
+    },
+    {
+     "video": "offtopic",
+     "author": "pop0",
+     "vote": "for"
+    },
+    {
+     "video": "offtopic",
+     "author": "pop1",
+     "vote": "for"
+    },
+    {
+     "video": "offtopic",
+     "author": "pop2",
+     "vote": "for"
+    },
+    {
+     "video": "offtopic",
+     "author": "pop3",
+     "vote": "for"
+    },
+    {
+     "video": "offtopic",
+     "author": "pop4",
+     "vote": "for"
+    },
+    {
+     "video": "offtopic",
+     "author": "pop5",
+     "vote": "for"
+    },
+    {
+     "video": "offtopic",
+     "author": "pop6",
+     "vote": "for"
+    },
+    {
+     "video": "offtopic",
+     "author": "pop7",
+     "vote": "for"
+    },
+    {
+     "video": "offtopic",
+     "author": "pop8",
+     "vote": "for"
+    },
+    {
+     "video": "offtopic",
+     "author": "pop9",
+     "vote": "for"
+    },
+    {
+     "video": "offtopic",
+     "author": "pop10",
+     "vote": "for"
+    },
+    {
+     "video": "offtopic",
+     "author": "pop11",
+     "vote": "for"
+    },
+    {
+     "video": "offtopic",
+     "author": "pop12",
+     "vote": "for"
+    },
+    {
+     "video": "offtopic",
+     "author": "pop13",
+     "vote": "for"
+    },
+    {
+     "video": "offtopic",
+     "author": "pop14",
+     "vote": "for"
+    },
+    {
+     "video": "offtopic",
+     "author": "pop15",
+     "vote": "for"
+    },
+    {
+     "video": "offtopic",
+     "author": "pop16",
+     "vote": "for"
+    },
+    {
+     "video": "offtopic",
+     "author": "pop17",
+     "vote": "for"
+    },
+    {
+     "video": "offtopic",
+     "author": "pop18",
+     "vote": "for"
+    },
+    {
+     "video": "offtopic",
+     "author": "pop19",
+     "vote": "for"
+    },
+    {
+     "video": "warned",
+     "author": "a",
+     "vote": "for"
+    },
+    {
+     "video": "warned",
+     "author": "b",
+     "vote": "against"
+    },
+    {
+     "video": "warned",
+     "author": "c",
+     "vote": "against"
+    }
+   ],
+   "expected_top": [
+    "best",
+    "good"
+   ]
+  },
+  {
+   "query": "docker compose tutorial",
+   "videos": {
+    "best": {
+     "relevance": 0.95
+    },
+    "good": {
+     "relevance": 0.9
+    },
+    "offtopic": {
+     "relevance": 0.2
+    },
+    "warned": {
+     "relevance": 0.92
+    }
+   },
+   "mentions": [
+    {
+     "video": "best",
+     "author": "fan0",
+     "vote": "for"
+    },
+    {
+     "video": "best",
+     "author": "fan1",
+     "vote": "for"
+    },
+    {
+     "video": "best",
+     "author": "fan2",
+     "vote": "for"
+    },
+    {
+     "video": "best",
+     "author": "fan3",
+     "vote": "for"
+    },
+    {
+     "video": "best",
+     "author": "fan4",
+     "vote": "for"
+    },
+    {
+     "video": "good",
+     "author": "fan0",
+     "vote": "for"
+    },
+    {
+     "video": "good",
+     "author": "fan1",
+     "vote": "for"
+    },
+    {
+     "video": "offtopic",
+     "author": "pop0",
+     "vote": "for"
+    },
+    {
+     "video": "offtopic",
+     "author": "pop1",
+     "vote": "for"
+    },
+    {
+     "video": "offtopic",
+     "author": "pop2",
+     "vote": "for"
+    },
+    {
+     "video": "offtopic",
+     "author": "pop3",
+     "vote": "for"
+    },
+    {
+     "video": "offtopic",
+     "author": "pop4",
+     "vote": "for"
+    },
+    {
+     "video": "offtopic",
+     "author": "pop5",
+     "vote": "for"
+    },
+    {
+     "video": "offtopic",
+     "author": "pop6",
+     "vote": "for"
+    },
+    {
+     "video": "offtopic",
+     "author": "pop7",
+     "vote": "for"
+    },
+    {
+     "video": "offtopic",
+     "author": "pop8",
+     "vote": "for"
+    },
+    {
+     "video": "offtopic",
+     "author": "pop9",
+     "vote": "for"
+    },
+    {
+     "video": "offtopic",
+     "author": "pop10",
+     "vote": "for"
+    },
+    {
+     "video": "offtopic",
+     "author": "pop11",
+     "vote": "for"
+    },
+    {
+     "video": "offtopic",
+     "author": "pop12",
+     "vote": "for"
+    },
+    {
+     "video": "offtopic",
+     "author": "pop13",
+     "vote": "for"
+    },
+    {
+     "video": "offtopic",
+     "author": "pop14",
+     "vote": "for"
+    },
+    {
+     "video": "offtopic",
+     "author": "pop15",
+     "vote": "for"
+    },
+    {
+     "video": "offtopic",
+     "author": "pop16",
+     "vote": "for"
+    },
+    {
+     "video": "offtopic",
+     "author": "pop17",
+     "vote": "for"
+    },
+    {
+     "video": "offtopic",
+     "author": "pop18",
+     "vote": "for"
+    },
+    {
+     "video": "offtopic",
+     "author": "pop19",
+     "vote": "for"
+    },
+    {
+     "video": "warned",
+     "author": "a",
+     "vote": "for"
+    },
+    {
+     "video": "warned",
+     "author": "b",
+     "vote": "against"
+    },
+    {
+     "video": "warned",
+     "author": "c",
+     "vote": "against"
+    }
+   ],
+   "expected_top": [
+    "best",
+    "good"
+   ]
+  },
+  {
+   "query": "react hooks explained",
+   "videos": {
+    "best": {
+     "relevance": 0.95
+    },
+    "good": {
+     "relevance": 0.9
+    },
+    "offtopic": {
+     "relevance": 0.2
+    },
+    "warned": {
+     "relevance": 0.92
+    }
+   },
+   "mentions": [
+    {
+     "video": "best",
+     "author": "fan0",
+     "vote": "for"
+    },
+    {
+     "video": "best",
+     "author": "fan1",
+     "vote": "for"
+    },
+    {
+     "video": "best",
+     "author": "fan2",
+     "vote": "for"
+    },
+    {
+     "video": "good",
+     "author": "fan0",
+     "vote": "for"
+    },
+    {
+     "video": "good",
+     "author": "fan1",
+     "vote": "for"
+    },
+    {
+     "video": "offtopic",
+     "author": "pop0",
+     "vote": "for"
+    },
+    {
+     "video": "offtopic",
+     "author": "pop1",
+     "vote": "for"
+    },
+    {
+     "video": "offtopic",
+     "author": "pop2",
+     "vote": "for"
+    },
+    {
+     "video": "offtopic",
+     "author": "pop3",
+     "vote": "for"
+    },
+    {
+     "video": "offtopic",
+     "author": "pop4",
+     "vote": "for"
+    },
+    {
+     "video": "offtopic",
+     "author": "pop5",
+     "vote": "for"
+    },
+    {
+     "video": "offtopic",
+     "author": "pop6",
+     "vote": "for"
+    },
+    {
+     "video": "offtopic",
+     "author": "pop7",
+     "vote": "for"
+    },
+    {
+     "video": "offtopic",
+     "author": "pop8",
+     "vote": "for"
+    },
+    {
+     "video": "offtopic",
+     "author": "pop9",
+     "vote": "for"
+    },
+    {
+     "video": "offtopic",
+     "author": "pop10",
+     "vote": "for"
+    },
+    {
+     "video": "offtopic",
+     "author": "pop11",
+     "vote": "for"
+    },
+    {
+     "video": "offtopic",
+     "author": "pop12",
+     "vote": "for"
+    },
+    {
+     "video": "offtopic",
+     "author": "pop13",
+     "vote": "for"
+    },
+    {
+     "video": "offtopic",
+     "author": "pop14",
+     "vote": "for"
+    },
+    {
+     "video": "offtopic",
+     "author": "pop15",
+     "vote": "for"
+    },
+    {
+     "video": "offtopic",
+     "author": "pop16",
+     "vote": "for"
+    },
+    {
+     "video": "offtopic",
+     "author": "pop17",
+     "vote": "for"
+    },
+    {
+     "video": "offtopic",
+     "author": "pop18",
+     "vote": "for"
+    },
+    {
+     "video": "offtopic",
+     "author": "pop19",
+     "vote": "for"
+    },
+    {
+     "video": "warned",
+     "author": "a",
+     "vote": "for"
+    },
+    {
+     "video": "warned",
+     "author": "b",
+     "vote": "against"
+    },
+    {
+     "video": "warned",
+     "author": "c",
+     "vote": "against"
+    }
+   ],
+   "expected_top": [
+    "best",
+    "good"
+   ]
+  },
+  {
+   "query": "linear algebra course",
+   "videos": {
+    "best": {
+     "relevance": 0.95
+    },
+    "good": {
+     "relevance": 0.9
+    },
+    "offtopic": {
+     "relevance": 0.2
+    },
+    "warned": {
+     "relevance": 0.92
+    }
+   },
+   "mentions": [
+    {
+     "video": "best",
+     "author": "fan0",
+     "vote": "for"
+    },
+    {
+     "video": "best",
+     "author": "fan1",
+     "vote": "for"
+    },
+    {
+     "video": "best",
+     "author": "fan2",
+     "vote": "for"
+    },
+    {
+     "video": "best",
+     "author": "fan3",
+     "vote": "for"
+    },
+    {
+     "video": "good",
+     "author": "fan0",
+     "vote": "for"
+    },
+    {
+     "video": "good",
+     "author": "fan1",
+     "vote": "for"
+    },
+    {
+     "video": "offtopic",
+     "author": "pop0",
+     "vote": "for"
+    },
+    {
+     "video": "offtopic",
+     "author": "pop1",
+     "vote": "for"
+    },
+    {
+     "video": "offtopic",
+     "author": "pop2",
+     "vote": "for"
+    },
+    {
+     "video": "offtopic",
+     "author": "pop3",
+     "vote": "for"
+    },
+    {
+     "video": "offtopic",
+     "author": "pop4",
+     "vote": "for"
+    },
+    {
+     "video": "offtopic",
+     "author": "pop5",
+     "vote": "for"
+    },
+    {
+     "video": "offtopic",
+     "author": "pop6",
+     "vote": "for"
+    },
+    {
+     "video": "offtopic",
+     "author": "pop7",
+     "vote": "for"
+    },
+    {
+     "video": "offtopic",
+     "author": "pop8",
+     "vote": "for"
+    },
+    {
+     "video": "offtopic",
+     "author": "pop9",
+     "vote": "for"
+    },
+    {
+     "video": "offtopic",
+     "author": "pop10",
+     "vote": "for"
+    },
+    {
+     "video": "offtopic",
+     "author": "pop11",
+     "vote": "for"
+    },
+    {
+     "video": "offtopic",
+     "author": "pop12",
+     "vote": "for"
+    },
+    {
+     "video": "offtopic",
+     "author": "pop13",
+     "vote": "for"
+    },
+    {
+     "video": "offtopic",
+     "author": "pop14",
+     "vote": "for"
+    },
+    {
+     "video": "offtopic",
+     "author": "pop15",
+     "vote": "for"
+    },
+    {
+     "video": "offtopic",
+     "author": "pop16",
+     "vote": "for"
+    },
+    {
+     "video": "offtopic",
+     "author": "pop17",
+     "vote": "for"
+    },
+    {
+     "video": "offtopic",
+     "author": "pop18",
+     "vote": "for"
+    },
+    {
+     "video": "offtopic",
+     "author": "pop19",
+     "vote": "for"
+    },
+    {
+     "video": "warned",
+     "author": "a",
+     "vote": "for"
+    },
+    {
+     "video": "warned",
+     "author": "b",
+     "vote": "against"
+    },
+    {
+     "video": "warned",
+     "author": "c",
+     "vote": "against"
+    }
+   ],
+   "expected_top": [
+    "best",
+    "good"
+   ]
+  },
+  {
+   "query": "how to write stand-up comedy jokes",
+   "videos": {
+    "best": {
+     "relevance": 0.95
+    },
+    "good": {
+     "relevance": 0.9
+    },
+    "offtopic": {
+     "relevance": 0.2
+    },
+    "warned": {
+     "relevance": 0.92
+    }
+   },
+   "mentions": [
+    {
+     "video": "best",
+     "author": "fan0",
+     "vote": "for"
+    },
+    {
+     "video": "best",
+     "author": "fan1",
+     "vote": "for"
+    },
+    {
+     "video": "best",
+     "author": "fan2",
+     "vote": "for"
+    },
+    {
+     "video": "best",
+     "author": "fan3",
+     "vote": "for"
+    },
+    {
+     "video": "best",
+     "author": "fan4",
+     "vote": "for"
+    },
+    {
+     "video": "good",
+     "author": "fan0",
+     "vote": "for"
+    },
+    {
+     "video": "good",
+     "author": "fan1",
+     "vote": "for"
+    },
+    {
+     "video": "offtopic",
+     "author": "pop0",
+     "vote": "for"
+    },
+    {
+     "video": "offtopic",
+     "author": "pop1",
+     "vote": "for"
+    },
+    {
+     "video": "offtopic",
+     "author": "pop2",
+     "vote": "for"
+    },
+    {
+     "video": "offtopic",
+     "author": "pop3",
+     "vote": "for"
+    },
+    {
+     "video": "offtopic",
+     "author": "pop4",
+     "vote": "for"
+    },
+    {
+     "video": "offtopic",
+     "author": "pop5",
+     "vote": "for"
+    },
+    {
+     "video": "offtopic",
+     "author": "pop6",
+     "vote": "for"
+    },
+    {
+     "video": "offtopic",
+     "author": "pop7",
+     "vote": "for"
+    },
+    {
+     "video": "offtopic",
+     "author": "pop8",
+     "vote": "for"
+    },
+    {
+     "video": "offtopic",
+     "author": "pop9",
+     "vote": "for"
+    },
+    {
+     "video": "offtopic",
+     "author": "pop10",
+     "vote": "for"
+    },
+    {
+     "video": "offtopic",
+     "author": "pop11",
+     "vote": "for"
+    },
+    {
+     "video": "offtopic",
+     "author": "pop12",
+     "vote": "for"
+    },
+    {
+     "video": "offtopic",
+     "author": "pop13",
+     "vote": "for"
+    },
+    {
+     "video": "offtopic",
+     "author": "pop14",
+     "vote": "for"
+    },
+    {
+     "video": "offtopic",
+     "author": "pop15",
+     "vote": "for"
+    },
+    {
+     "video": "offtopic",
+     "author": "pop16",
+     "vote": "for"
+    },
+    {
+     "video": "offtopic",
+     "author": "pop17",
+     "vote": "for"
+    },
+    {
+     "video": "offtopic",
+     "author": "pop18",
+     "vote": "for"
+    },
+    {
+     "video": "offtopic",
+     "author": "pop19",
+     "vote": "for"
+    },
+    {
+     "video": "warned",
+     "author": "a",
+     "vote": "for"
+    },
+    {
+     "video": "warned",
+     "author": "b",
+     "vote": "against"
+    },
+    {
+     "video": "warned",
+     "author": "c",
+     "vote": "against"
+    }
+   ],
+   "expected_top": [
+    "best",
+    "good"
+   ]
+  },
+  {
+   "query": "beginner guitar chords",
+   "videos": {
+    "best": {
+     "relevance": 0.95
+    },
+    "good": {
+     "relevance": 0.9
+    },
+    "offtopic": {
+     "relevance": 0.2
+    },
+    "warned": {
+     "relevance": 0.92
+    }
+   },
+   "mentions": [
+    {
+     "video": "best",
+     "author": "fan0",
+     "vote": "for"
+    },
+    {
+     "video": "best",
+     "author": "fan1",
+     "vote": "for"
+    },
+    {
+     "video": "best",
+     "author": "fan2",
+     "vote": "for"
+    },
+    {
+     "video": "good",
+     "author": "fan0",
+     "vote": "for"
+    },
+    {
+     "video": "good",
+     "author": "fan1",
+     "vote": "for"
+    },
+    {
+     "video": "offtopic",
+     "author": "pop0",
+     "vote": "for"
+    },
+    {
+     "video": "offtopic",
+     "author": "pop1",
+     "vote": "for"
+    },
+    {
+     "video": "offtopic",
+     "author": "pop2",
+     "vote": "for"
+    },
+    {
+     "video": "offtopic",
+     "author": "pop3",
+     "vote": "for"
+    },
+    {
+     "video": "offtopic",
+     "author": "pop4",
+     "vote": "for"
+    },
+    {
+     "video": "offtopic",
+     "author": "pop5",
+     "vote": "for"
+    },
+    {
+     "video": "offtopic",
+     "author": "pop6",
+     "vote": "for"
+    },
+    {
+     "video": "offtopic",
+     "author": "pop7",
+     "vote": "for"
+    },
+    {
+     "video": "offtopic",
+     "author": "pop8",
+     "vote": "for"
+    },
+    {
+     "video": "offtopic",
+     "author": "pop9",
+     "vote": "for"
+    },
+    {
+     "video": "offtopic",
+     "author": "pop10",
+     "vote": "for"
+    },
+    {
+     "video": "offtopic",
+     "author": "pop11",
+     "vote": "for"
+    },
+    {
+     "video": "offtopic",
+     "author": "pop12",
+     "vote": "for"
+    },
+    {
+     "video": "offtopic",
+     "author": "pop13",
+     "vote": "for"
+    },
+    {
+     "video": "offtopic",
+     "author": "pop14",
+     "vote": "for"
+    },
+    {
+     "video": "offtopic",
+     "author": "pop15",
+     "vote": "for"
+    },
+    {
+     "video": "offtopic",
+     "author": "pop16",
+     "vote": "for"
+    },
+    {
+     "video": "offtopic",
+     "author": "pop17",
+     "vote": "for"
+    },
+    {
+     "video": "offtopic",
+     "author": "pop18",
+     "vote": "for"
+    },
+    {
+     "video": "offtopic",
+     "author": "pop19",
+     "vote": "for"
+    },
+    {
+     "video": "warned",
+     "author": "a",
+     "vote": "for"
+    },
+    {
+     "video": "warned",
+     "author": "b",
+     "vote": "against"
+    },
+    {
+     "video": "warned",
+     "author": "c",
+     "vote": "against"
+    }
+   ],
+   "expected_top": [
+    "best",
+    "good"
+   ]
+  },
+  {
+   "query": "how to make sourdough bread",
+   "videos": {
+    "best": {
+     "relevance": 0.95
+    },
+    "good": {
+     "relevance": 0.9
+    },
+    "offtopic": {
+     "relevance": 0.2
+    },
+    "warned": {
+     "relevance": 0.92
+    }
+   },
+   "mentions": [
+    {
+     "video": "best",
+     "author": "fan0",
+     "vote": "for"
+    },
+    {
+     "video": "best",
+     "author": "fan1",
+     "vote": "for"
+    },
+    {
+     "video": "best",
+     "author": "fan2",
+     "vote": "for"
+    },
+    {
+     "video": "best",
+     "author": "fan3",
+     "vote": "for"
+    },
+    {
+     "video": "good",
+     "author": "fan0",
+     "vote": "for"
+    },
+    {
+     "video": "good",
+     "author": "fan1",
+     "vote": "for"
+    },
+    {
+     "video": "offtopic",
+     "author": "pop0",
+     "vote": "for"
+    },
+    {
+     "video": "offtopic",
+     "author": "pop1",
+     "vote": "for"
+    },
+    {
+     "video": "offtopic",
+     "author": "pop2",
+     "vote": "for"
+    },
+    {
+     "video": "offtopic",
+     "author": "pop3",
+     "vote": "for"
+    },
+    {
+     "video": "offtopic",
+     "author": "pop4",
+     "vote": "for"
+    },
+    {
+     "video": "offtopic",
+     "author": "pop5",
+     "vote": "for"
+    },
+    {
+     "video": "offtopic",
+     "author": "pop6",
+     "vote": "for"
+    },
+    {
+     "video": "offtopic",
+     "author": "pop7",
+     "vote": "for"
+    },
+    {
+     "video": "offtopic",
+     "author": "pop8",
+     "vote": "for"
+    },
+    {
+     "video": "offtopic",
+     "author": "pop9",
+     "vote": "for"
+    },
+    {
+     "video": "offtopic",
+     "author": "pop10",
+     "vote": "for"
+    },
+    {
+     "video": "offtopic",
+     "author": "pop11",
+     "vote": "for"
+    },
+    {
+     "video": "offtopic",
+     "author": "pop12",
+     "vote": "for"
+    },
+    {
+     "video": "offtopic",
+     "author": "pop13",
+     "vote": "for"
+    },
+    {
+     "video": "offtopic",
+     "author": "pop14",
+     "vote": "for"
+    },
+    {
+     "video": "offtopic",
+     "author": "pop15",
+     "vote": "for"
+    },
+    {
+     "video": "offtopic",
+     "author": "pop16",
+     "vote": "for"
+    },
+    {
+     "video": "offtopic",
+     "author": "pop17",
+     "vote": "for"
+    },
+    {
+     "video": "offtopic",
+     "author": "pop18",
+     "vote": "for"
+    },
+    {
+     "video": "offtopic",
+     "author": "pop19",
+     "vote": "for"
+    },
+    {
+     "video": "warned",
+     "author": "a",
+     "vote": "for"
+    },
+    {
+     "video": "warned",
+     "author": "b",
+     "vote": "against"
+    },
+    {
+     "video": "warned",
+     "author": "c",
+     "vote": "against"
+    }
+   ],
+   "expected_top": [
+    "best",
+    "good"
+   ]
+  },
+  {
+   "query": "figma ui design basics",
+   "videos": {
+    "best": {
+     "relevance": 0.95
+    },
+    "good": {
+     "relevance": 0.9
+    },
+    "offtopic": {
+     "relevance": 0.2
+    },
+    "warned": {
+     "relevance": 0.92
+    }
+   },
+   "mentions": [
+    {
+     "video": "best",
+     "author": "fan0",
+     "vote": "for"
+    },
+    {
+     "video": "best",
+     "author": "fan1",
+     "vote": "for"
+    },
+    {
+     "video": "best",
+     "author": "fan2",
+     "vote": "for"
+    },
+    {
+     "video": "best",
+     "author": "fan3",
+     "vote": "for"
+    },
+    {
+     "video": "best",
+     "author": "fan4",
+     "vote": "for"
+    },
+    {
+     "video": "good",
+     "author": "fan0",
+     "vote": "for"
+    },
+    {
+     "video": "good",
+     "author": "fan1",
+     "vote": "for"
+    },
+    {
+     "video": "offtopic",
+     "author": "pop0",
+     "vote": "for"
+    },
+    {
+     "video": "offtopic",
+     "author": "pop1",
+     "vote": "for"
+    },
+    {
+     "video": "offtopic",
+     "author": "pop2",
+     "vote": "for"
+    },
+    {
+     "video": "offtopic",
+     "author": "pop3",
+     "vote": "for"
+    },
+    {
+     "video": "offtopic",
+     "author": "pop4",
+     "vote": "for"
+    },
+    {
+     "video": "offtopic",
+     "author": "pop5",
+     "vote": "for"
+    },
+    {
+     "video": "offtopic",
+     "author": "pop6",
+     "vote": "for"
+    },
+    {
+     "video": "offtopic",
+     "author": "pop7",
+     "vote": "for"
+    },
+    {
+     "video": "offtopic",
+     "author": "pop8",
+     "vote": "for"
+    },
+    {
+     "video": "offtopic",
+     "author": "pop9",
+     "vote": "for"
+    },
+    {
+     "video": "offtopic",
+     "author": "pop10",
+     "vote": "for"
+    },
+    {
+     "video": "offtopic",
+     "author": "pop11",
+     "vote": "for"
+    },
+    {
+     "video": "offtopic",
+     "author": "pop12",
+     "vote": "for"
+    },
+    {
+     "video": "offtopic",
+     "author": "pop13",
+     "vote": "for"
+    },
+    {
+     "video": "offtopic",
+     "author": "pop14",
+     "vote": "for"
+    },
+    {
+     "video": "offtopic",
+     "author": "pop15",
+     "vote": "for"
+    },
+    {
+     "video": "offtopic",
+     "author": "pop16",
+     "vote": "for"
+    },
+    {
+     "video": "offtopic",
+     "author": "pop17",
+     "vote": "for"
+    },
+    {
+     "video": "offtopic",
+     "author": "pop18",
+     "vote": "for"
+    },
+    {
+     "video": "offtopic",
+     "author": "pop19",
+     "vote": "for"
+    },
+    {
+     "video": "warned",
+     "author": "a",
+     "vote": "for"
+    },
+    {
+     "video": "warned",
+     "author": "b",
+     "vote": "against"
+    },
+    {
+     "video": "warned",
+     "author": "c",
+     "vote": "against"
+    }
+   ],
+   "expected_top": [
+    "best",
+    "good"
+   ]
+  },
+  {
+   "query": "sql joins explained",
+   "videos": {
+    "best": {
+     "relevance": 0.95
+    },
+    "good": {
+     "relevance": 0.9
+    },
+    "offtopic": {
+     "relevance": 0.2
+    },
+    "warned": {
+     "relevance": 0.92
+    }
+   },
+   "mentions": [
+    {
+     "video": "best",
+     "author": "fan0",
+     "vote": "for"
+    },
+    {
+     "video": "best",
+     "author": "fan1",
+     "vote": "for"
+    },
+    {
+     "video": "best",
+     "author": "fan2",
+     "vote": "for"
+    },
+    {
+     "video": "good",
+     "author": "fan0",
+     "vote": "for"
+    },
+    {
+     "video": "good",
+     "author": "fan1",
+     "vote": "for"
+    },
+    {
+     "video": "offtopic",
+     "author": "pop0",
+     "vote": "for"
+    },
+    {
+     "video": "offtopic",
+     "author": "pop1",
+     "vote": "for"
+    },
+    {
+     "video": "offtopic",
+     "author": "pop2",
+     "vote": "for"
+    },
+    {
+     "video": "offtopic",
+     "author": "pop3",
+     "vote": "for"
+    },
+    {
+     "video": "offtopic",
+     "author": "pop4",
+     "vote": "for"
+    },
+    {
+     "video": "offtopic",
+     "author": "pop5",
+     "vote": "for"
+    },
+    {
+     "video": "offtopic",
+     "author": "pop6",
+     "vote": "for"
+    },
+    {
+     "video": "offtopic",
+     "author": "pop7",
+     "vote": "for"
+    },
+    {
+     "video": "offtopic",
+     "author": "pop8",
+     "vote": "for"
+    },
+    {
+     "video": "offtopic",
+     "author": "pop9",
+     "vote": "for"
+    },
+    {
+     "video": "offtopic",
+     "author": "pop10",
+     "vote": "for"
+    },
+    {
+     "video": "offtopic",
+     "author": "pop11",
+     "vote": "for"
+    },
+    {
+     "video": "offtopic",
+     "author": "pop12",
+     "vote": "for"
+    },
+    {
+     "video": "offtopic",
+     "author": "pop13",
+     "vote": "for"
+    },
+    {
+     "video": "offtopic",
+     "author": "pop14",
+     "vote": "for"
+    },
+    {
+     "video": "offtopic",
+     "author": "pop15",
+     "vote": "for"
+    },
+    {
+     "video": "offtopic",
+     "author": "pop16",
+     "vote": "for"
+    },
+    {
+     "video": "offtopic",
+     "author": "pop17",
+     "vote": "for"
+    },
+    {
+     "video": "offtopic",
+     "author": "pop18",
+     "vote": "for"
+    },
+    {
+     "video": "offtopic",
+     "author": "pop19",
+     "vote": "for"
+    },
+    {
+     "video": "warned",
+     "author": "a",
+     "vote": "for"
+    },
+    {
+     "video": "warned",
+     "author": "b",
+     "vote": "against"
+    },
+    {
+     "video": "warned",
+     "author": "c",
+     "vote": "against"
+    }
+   ],
+   "expected_top": [
+    "best",
+    "good"
+   ]
+  }
+ ]
+}
