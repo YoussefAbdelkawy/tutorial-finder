@@ -10,7 +10,8 @@ So people can decide before they click:
      description that is a pasted transcript gives no bullets at all: none is
      better than one that tells you nothing.
 Links, hashtags, self-promotion ("subscribe", "follow me", "affiliate",
-"sponsored", social handles), disclaimers, keyword lists ("No Sugar | No Oil |
+"sponsored", social handles), lines about the channel or its creator rather than
+the video ("new videos every week", "I'm a self-taught artist"), disclaimers, keyword lists ("No Sugar | No Oil |
 Gluten-Free") and lines that just repeat the title are left out. A description with nothing useful
 gives no bullets, and the card shows none.
 """
@@ -59,6 +60,17 @@ SALES_TALK = re.compile(
     r"incredible|perfect|heavenly|mouth-?watering|decadent|to die for|so good|the best|ever|awesome|"
     r"beautiful|gorgeous|stunning|insanely|ultimate|must[- ]try|game[- ]changer|won'?t believe|"
     r"so (?:happy|excited)|hundreds of requests|by far the|fastest way)\b",
+    re.IGNORECASE,
+)
+# About the channel or its creator, not about this video: "On this channel I post new recipes every week",
+# "Don't forget to like and share", "I'm a self-taught artist from Ohio".
+CHANNEL_BLURB = re.compile(
+    r"\b(this channel|my channel|our channel|new videos?|every (?:week|monday|tuesday|wednesday|thursday|friday|"
+    r"saturday|sunday)|upload(?:s|ed)? (?:every|weekly|daily)|(?:hit|ring|turn on) the (?:bell|notification)|"
+    r"like,? (?:and |& )?(?:share|comment)|don'?t forget to|leave a comment|let me know in the comments|"
+    r"thanks? (?:you )?(?:so much )?for watching|see you (?:next|in the next)|"
+    r"i'?m an? (?:[\w-]+ ){0,3}(?:artist|developer|engineer|chef|teacher|designer|youtuber|creator|baker|student)|"
+    r"about me|we are an? (?:[\w-]+ ){0,3}(?:team|company|studio|agency))\b",
     re.IGNORECASE,
 )
 MAX_SENTENCE_WORDS = 45  # longer "sentences" are a pasted transcript with no punctuation
@@ -145,10 +157,13 @@ def summarize(description: str | None, title: str | None = None) -> list[dict]:
     if len(prose_lines) <= 2 and len(prose.split()) > TRANSCRIPT_WORDS:
         return []  # one huge paragraph: a transcript pasted in, not a summary
     split = [s for s in re.split(r"(?<=[.!?])\s+", prose)
-             if 4 <= len(s.split()) <= MAX_SENTENCE_WORDS and not PROMO.search(s)]
+             if 4 <= len(s.split()) <= MAX_SENTENCE_WORDS and not PROMO.search(s) and not CHANNEL_BLURB.search(s)]
     # what it covers stays; sales talk ("luscious", "just plain delicious", "you'll love") goes,
     # unless the same sentence also says what it teaches
     sentences = [s for s in split if CONTENT_CUES.search(s) or not SALES_TALK.search(s)]
+    # The bullets are "what you'll learn": when some sentences say what it teaches, those come first.
+    teaches = [s for s in sentences if CONTENT_CUES.search(s)]
+    sentences = teaches + [s for s in sentences if s not in teaches]
     return [{"text": _short(_tidy(s)), "at": None} for s in sentences[:SENTENCES]]
 
 
