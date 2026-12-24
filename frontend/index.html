@@ -117,7 +117,18 @@
       </ul>
     </section>
     <ol id="results" class="results" aria-label="Ranked results"></ol>
+    <div id="compare-bar" class="compare-bar" hidden>
+      <span id="compare-text" class="visually-hidden" role="status" aria-live="polite"></span>
+      <button type="button" id="compare-open" class="compare-go"></button>
+      <button type="button" id="compare-clear" class="clear">Clear</button>
+    </div>
   </main>
+
+  <dialog id="compare" class="compare" aria-labelledby="compare-title">
+    <h2 id="compare-title">Side by side</h2>
+    <div id="compare-body"></div>
+    <button type="button" id="compare-close" class="clear">Close</button>
+  </dialog>
 
   <template id="card">
     <li class="card">
@@ -140,6 +151,7 @@
   <script src="cards.js"></script>
   <script src="results.js"></script>
   <script src="saved.js"></script>
+  <script src="compare.js"></script>
   <script src="events.js"></script>
   <script src="search.js"></script>
   <script src="extras.js"></script>

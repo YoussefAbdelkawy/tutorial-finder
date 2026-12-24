@@ -192,6 +192,7 @@ function card(result) {
     const label = parts.length > 1 ? `${parts.slice(0, -1).join(", ")} and ${parts.at(-1)}` : parts[0];
     more.querySelector("summary").textContent = label[0].toUpperCase() + label.slice(1);
   }
+  node.querySelector(".body").append(compareButton(result));
   return node;
 }
 
