@@ -1,0 +1,23 @@
+{
+  "manifest_version": 3,
+  "name": "Tutorial Finder: why this video",
+  "version": "0.1.0",
+  "description": "Shows who recommended a YouTube video, from Tutorial Finder's saved results, under the video's title.",
+  "permissions": ["storage"],
+  "host_permissions": [
+    "https://www.youtube.com/*",
+    "https://tutorial-finder-black.vercel.app/*"
+  ],
+  "content_scripts": [
+    {
+      "matches": ["https://www.youtube.com/*"],
+      "js": ["lib.js", "content.js"],
+      "css": ["content.css"],
+      "run_at": "document_idle"
+    }
+  ],
+  "options_ui": { "page": "options.html", "open_in_tab": false },
+  "content_security_policy": {
+    "extension_pages": "script-src 'self'; object-src 'self'"
+  }
+}

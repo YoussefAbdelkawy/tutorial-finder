@@ -1,0 +1,22 @@
+/* Calm colours that follow YouTube's own theme: its text variables, and a dark attribute on <html>. */
+.tf-line {
+  --tf-ok: #157347;
+  --tf-warn: #b42318;
+  margin-top: 2px;
+  font-size: 12px;
+  line-height: 1.4;
+  color: var(--yt-spec-text-secondary, #5b6472);
+}
+html[dark] .tf-line {
+  --tf-ok: #5ad08f;
+  --tf-warn: #ff8c80;
+}
+.tf-line .tf-ok {
+  color: var(--tf-ok);
+  font-weight: 700;
+  margin-right: 4px;
+}
+.tf-line .tf-warn {
+  color: var(--tf-warn);
+  display: block;
+}
