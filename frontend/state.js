@@ -28,6 +28,8 @@ const LEVELS = ["beginner", "intermediate", "advanced"];
 let current = [];
 let kind = "";
 let level = "";
+let pathOn = false; // the learning path view (?path=1)
+let pathShown = false; // the list on screen is a path, not the ranked list
 let fixedNote = ""; // e.g. ' for "python decorators"' when we corrected a typo
 const SHORT_S = 10 * 60;
 const RECENT_MS = 2 * 365.25 * 24 * 3600 * 1000;

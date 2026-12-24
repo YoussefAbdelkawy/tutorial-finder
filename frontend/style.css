@@ -367,3 +367,10 @@ button { touch-action: manipulation; }
   .compare-table tbody th, .compare-table td { border: 0; padding: .15rem 0; }
   .compare-table tbody td::before { content: attr(data-for) ": "; font-weight: 700; color: var(--muted); }
 }
+
+/* Learning path: numbered steps, each with the usual card. Existing colours only. */
+.step + .step { border-top: 1px solid var(--line); }
+.step-why { display: flex; align-items: center; gap: .6rem; margin: 0; padding: 1rem 1.25rem 0; color: var(--muted); font-weight: 700; }
+.step-n { display: inline-grid; place-items: center; flex: none; width: 1.6rem; height: 1.6rem; border-radius: 999px; background: var(--ink); color: var(--surface); font-size: .875rem; }
+.step-card { list-style: none; margin: 0; padding: 0; }
+.step-card .card { border-top: 0; }

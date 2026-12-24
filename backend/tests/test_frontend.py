@@ -31,6 +31,12 @@ def test_the_page_loads_the_compare_script_after_the_saved_list_script(client):
     assert 'id="compare"' in client.get("/").text and client.get("/compare.js").status_code == 200
 
 
+def test_the_page_loads_the_path_script_after_the_compare_script(client):
+    scripts = re.findall(r'<script src="([^"]+)"', client.get("/").text)
+    assert scripts.index("path.js") > scripts.index("compare.js")  # results.js calls buildPath()
+    assert 'id="path-toggle"' in client.get("/").text and client.get("/path.js").status_code == 200
+
+
 def test_api_routes_still_win_over_the_page(client):
     assert client.get("/api/health").json()["ok"] is True
 

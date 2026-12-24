@@ -51,6 +51,7 @@ function syncUrl() {
   const params = new URLSearchParams({ q });
   if (kind) params.set("type", kind);
   if (level) params.set("level", level);
+  if (pathOn) params.set("path", "1");
   const next = `?${params}`;
   if (next !== location.search) history.replaceState(history.state, "", next);
 }
@@ -60,12 +61,15 @@ function render() {
   syncSaved();
   const on = videoFilters();
   const shown = current.filter((r) => passes(r, on));
-  list.replaceChildren(...shown.map(card));
+  const steps = pathOn ? buildPath(current) : [];
+  pathShown = steps.length >= PATH_MIN_STEPS;
+  pathNote.hidden = !(pathOn && current.length && !pathShown);
+  list.replaceChildren(...(pathShown ? pathSteps(steps) : shown.map(card)));
   clearButton.hidden = !(kind || level || on.length);
   videoCount.hidden = !on.length;
   videoCount.textContent = String(on.length);
   if (current.length) {
-    setStatus(shown.length === current.length
+    setStatus(pathShown ? `Learning path: ${steps.length} steps from ${counted(current)}${fixedNote}.` : shown.length === current.length
       ? `${counted(current)}${fixedNote}, best match first`
       : `Showing ${shown.length} of ${counted(current)}${fixedNote}.${shown.length ? "" : " Clear a filter to see more."}`);
   }
@@ -110,6 +114,7 @@ function showFilters(results) {
     option.disabled = n === 0 && option.value !== level;
   }
   levelPick.value = level;
+  pathButton.setAttribute("aria-pressed", String(pathOn));
   levelNote.hidden = LEVELS.some((l) => byLevel(l) > 0);
   const videos = results.some(isVideo);
   videoBox.querySelector("fieldset").disabled = !videos;
