@@ -233,6 +233,22 @@ compares the two (needs both installed).
 Without either, relevance falls back to keyword matching, which still works but
 understands less (it can't tell that "undo a commit" and "git reset" are related).
 
+### Sentiment model (optional)
+
+A small second model reads a mention's whole sentence, so a later step can catch
+sarcasm ("great, another tutorial that wastes your time") that the word rules
+read as praise. It is DistilBERT fine-tuned on SST-2 (Apache-2.0), the 8-bit
+ONNX build, about 68 MB, run on the CPU with onnxruntime (`requirements-onnx.txt`).
+Nothing downloads by itself. Fetch it once from `backend/`:
+
+```
+python -m app.sentiment_model --download
+python -m app.sentiment_model "great, another tutorial that wastes my time"
+```
+
+It goes into `backend/.models` (or `MODEL_CACHE_DIR`), which git ignores. Without
+it, or without onnxruntime, everything behaves as it does today.
+
 ### Claude mode (optional, off by default)
 
 By default, votes ("recommends it", "warns against it") and levels come from
