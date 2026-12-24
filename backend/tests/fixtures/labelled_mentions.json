@@ -248,5 +248,95 @@
   "text": "Transcript is in the description",
   "source": "hackernews",
   "label": "none"
+ },
+ {
+  "text": "Great, another tutorial that wastes your time",
+  "source": "hackernews",
+  "label": "against"
+ },
+ {
+  "text": "Wow, great job skipping the one step that actually matters",
+  "source": "stackexchange",
+  "label": "against"
+ },
+ {
+  "text": "Oh sure, best tutorial ever, if you enjoy being lied to",
+  "source": "hackernews",
+  "label": "against"
+ },
+ {
+  "text": "Thanks for nothing, great explanation of the easy part only",
+  "source": "discourse",
+  "label": "against"
+ },
+ {
+  "text": "Awesome, it crashed on step two. Really great tutorial",
+  "source": "stackexchange",
+  "label": "against"
+ },
+ {
+  "text": "Brilliant. So helpful if you like watching a 40 minute intro",
+  "source": "hackernews",
+  "label": "against"
+ },
+ {
+  "text": "Yeah, super helpful, I only had to google everything it skipped",
+  "source": "stackexchange",
+  "label": "against"
+ },
+ {
+  "text": "Just what I needed, a good tutorial that leaves out the setup. Love it",
+  "source": "hackernews",
+  "label": "against"
+ },
+ {
+  "text": "Not exactly the best tutorial I've seen",
+  "source": "stackexchange",
+  "label": "against"
+ },
+ {
+  "text": "Far from great, honestly",
+  "source": "hackernews",
+  "label": "against"
+ },
+ {
+  "text": "Hardly helpful for beginners",
+  "source": "discourse",
+  "label": "against"
+ },
+ {
+  "text": "I wouldn't call this clear or well explained",
+  "source": "stackexchange",
+  "label": "against"
+ },
+ {
+  "text": "Not a good tutorial, sorry",
+  "source": "hackernews",
+  "label": "against"
+ },
+ {
+  "text": "Not the most useful video, to be honest",
+  "source": "discourse",
+  "label": "against"
+ },
+ {
+  "text": "No complaints, great tutorial",
+  "source": "stackexchange",
+  "label": "for"
+ },
+ {
+  "text": "Not sure why but this finally made it click, great explanation",
+  "source": "hackernews",
+  "label": "for"
+ },
+ {
+  "text": "Honestly great, nothing boring about it",
+  "source": "discourse",
+  "label": "for"
+ },
+ {
+  "text": "Never thought I'd get this, but the best explanation I found",
+  "source": "hackernews",
+  "label": "for"
  }
 ]

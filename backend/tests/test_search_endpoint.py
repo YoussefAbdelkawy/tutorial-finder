@@ -213,7 +213,7 @@ def test_claude_mode_off_uses_rules(env):
     client.get("/api/search", params={"q": "how to undo a git commit"})
     assert claude.messages.calls == []
     with Session(engine) as s:
-        assert set(s.scalars(select(MentionScore.model))) == {"rules-v1"}
+        assert set(s.scalars(select(MentionScore.model))) == {"rules-v2"}
 
 
 def test_shared_timestamp_becomes_the_start_time(env):

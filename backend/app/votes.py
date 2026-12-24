@@ -11,12 +11,21 @@ to users as a quote), and easy to fix when one is wrong.
   - Praise ("great", "highly recommend", "helped me")   -> for
   - Negated praise ("not great", "wouldn't recommend")  -> against
   - Nothing either way                                  -> none
+
+Optional second look (app/sentiment_model.py, only when its files are downloaded):
+a "for" from praise words that also has a sarcasm cue ("oh sure", "great, another", "thanks for
+nothing") becomes "none", or "against" when the model also reads the sentence as strongly negative.
+Tone alone never changes a vote: on real praise ("life saver, I was stuck for hours") the model
+reads the trouble, not the praise. Nothing here turns an "against" into a "for".
 """
 
 import re
 from dataclasses import dataclass
+from functools import cache
 
-RULES_VERSION = "rules-v1"
+RULES_VERSION = "rules-v2"  # bumped with every change to rules or thresholds: saved votes carry it
+SENTIMENT_VERSION = "rules-v2+sst2-v1"
+NEGATIVE_AT = 0.9  # P(negative) from the sentiment model at or above this counts as "strongly negative"
 
 _SELF_PROMO = [
     r"\bmy (?:own )?(?:video|channel|course|tutorial|playlist|series)\b",
@@ -28,6 +37,14 @@ _NEGATED_PRAISE = [
     r"\b(?:not|isn't|wasn't|never) (?:that |very |really |so )?(?:great|good|helpful|useful|clear|recommended)\b",
     r"\b(?:wouldn't|would not|don't|do not|can't|cannot|can not) recommend\b",
     r"\bdidn't help\b",
+    r"\b(?:not|never|hardly|far from) (?:exactly |quite |really |a |an |the |that |very |so |most |more )*(?:great|good|best|helpful|useful|clear|well explained)\b",
+    r"\b(?:wouldn't|would not) call (?:this|it|that) (?:clear|helpful|useful|great|good)\b",
+]
+_SARCASM = [
+    r"\boh,? sure\b", r"\byeah,? (?:right|sure)\b", r"\bthanks for nothing\b", r"\bjust what i needed\b",
+    r"\b(?:great|awesome|wow|brilliant|perfect|nice)[,.!]? (?:another|just|job (?:skipping|missing|leaving))\b",
+    r"\bgreat job (?:skipping|missing|leaving)\b", r"\bif you (?:enjoy|like|love) (?:being|wasting|watching)\b",
+    r"\bonly had to google\b", r"\bit crashed\b.{0,40}\b(?:great|awesome|brilliant)\b",
 ]
 _AGAINST = [
     r"\boutdated\b", r"\bout[- ]of[- ]date\b", r"\bdeprecated\b", r"\bobsolete\b",
@@ -64,7 +81,29 @@ def _first(patterns: list[str], text: str) -> str | None:
     return None
 
 
-def classify_vote(text: str | None, source: str | None = None) -> Vote:
+@cache
+def default_scorer():
+    """The downloaded sentiment model, or None (checked once; never downloads)."""
+    from app.config import get_settings
+    from app.sentiment_model import load_scorer
+    return load_scorer(get_settings().model_cache_dir)
+
+
+def classify_vote(text: str | None, source: str | None = None, scorer=None) -> Vote:
+    """Rules first; then, for a praise-only "for", the sentiment scorer (if any) can soften it."""
+    vote = _rules(text, source)
+    if vote.vote != "for" or not vote.reason.startswith("praise:"):
+        return vote
+    cue = _first(_SARCASM, (text or "").lower().replace("’", "'"))
+    if not cue:  # tone alone is not enough: on real praise ("life saver, I was stuck for hours") the model reads the trouble
+        return vote
+    scorer = scorer or default_scorer()
+    if scorer is not None and scorer([text])[0] >= NEGATIVE_AT:
+        return Vote("against", f"sounds sarcastic: {cue}", model=SENTIMENT_VERSION)
+    return Vote("none", f"sounds sarcastic: {cue}", model=SENTIMENT_VERSION if scorer else RULES_VERSION)
+
+
+def _rules(text: str | None, source: str | None) -> Vote:
     if source == "awesome_lists":
         return Vote("for", "listed in a curated list")
     text = (text or "").lower().replace("’", "'")

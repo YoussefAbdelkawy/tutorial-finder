@@ -246,6 +246,9 @@ python -m app.sentiment_model --download
 python -m app.sentiment_model "great, another tutorial that wastes my time"
 ```
 
+With it, a "for" vote that has a sarcasm cue ("great, another ...", "oh sure") and a strongly negative
+tone becomes "against"; with a cue but no model it becomes "none". It never turns an "against" into a "for".
+
 It goes into `backend/.models` (or `MODEL_CACHE_DIR`), which git ignores. Without
 it, or without onnxruntime, everything behaves as it does today.
 
