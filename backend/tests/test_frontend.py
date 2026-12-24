@@ -1,3 +1,5 @@
+import re
+
 
 from app.models import SearchResult
 from app.pipeline.results import _card
@@ -7,7 +9,14 @@ from app.youtube_links import watch_url
 def test_search_page_is_served(client):
     page = client.get("/")
     assert page.status_code == 200 and "What do you want to learn?" in page.text
-    assert client.get("/app.js").status_code == 200 and client.get("/style.css").status_code == 200
+    assert client.get("/style.css").status_code == 200
+
+
+def test_every_script_the_page_loads_is_served(client):
+    scripts = re.findall(r'<script src="([^"]+)"', client.get("/").text)
+    assert len(scripts) > 1  # the page script is split into several files
+    for name in scripts:
+        assert client.get("/" + name).status_code == 200, name
 
 
 def test_api_routes_still_win_over_the_page(client):
