@@ -4,6 +4,7 @@
     python -m app.benchmark --fresh              # search every source again
     python -m app.benchmark --out report.html    # where to write the side-by-side page
     python -m app.benchmark --set audit --json audit.json   # 75 real-world searches, raw data saved too
+    python -m app.benchmark --offline            # scores from saved fixtures only; add --write-baseline to refresh
 
 For each query it records:
   - our top 5 and YouTube's top 5 (YouTube search API, cached for 24 hours,
@@ -23,6 +24,7 @@ import json
 import sys
 import time
 from dataclasses import asdict, dataclass, field
+from datetime import UTC, datetime
 from pathlib import Path
 
 import httpx
@@ -223,9 +225,48 @@ def write_html(rows: list[Row], path: Path) -> None:
     )
 
 
+FIXTURES = Path(__file__).resolve().parent.parent / "tests" / "fixtures"
+BASELINE = FIXTURES / "benchmark_baseline.json"
+
+
+def offline_scores() -> dict[str, float]:
+    """Scores out of 100 from saved fixtures only (no network, no database), so it runs on every pull request.
+
+    votes: share of the 50 hand-labelled mentions classified right (for / against / none);
+    levels: share of titles given the right level;
+    ranking: share of the 10 demo queries (docs/demo-queries.md) whose two best videos come out on top, in order.
+    """
+    from app.levels import detect_level
+    from app.ranker import MentionIn, VideoIn, rank
+    from app.votes import classify_vote
+
+    mentions = json.loads((FIXTURES / "labelled_mentions.json").read_text(encoding="utf-8"))
+    cases = json.loads((FIXTURES / "ranking_cases.json").read_text(encoding="utf-8"))
+    votes = sum(classify_vote(m["text"], m["source"]).vote == m["label"] for m in mentions) / len(mentions)
+    levels = sum(detect_level(c["title"]) == c["level"] for c in cases["levels"]) / len(cases["levels"])
+    now = datetime(2026, 12, 5, tzinfo=UTC)
+    right = 0
+    for case in cases["ranking"]:
+        found = [MentionIn(video_id=m["video"], source="hackernews", site="news.ycombinator.com", tier=2,
+                           url=f"https://x/{m['video']}/{m['author']}", text="", vote=m["vote"], author=m["author"])
+                 for m in case["mentions"]]
+        videos = {v: VideoIn(v) for v in case["videos"]}
+        ranked = rank({v: x["relevance"] for v, x in case["videos"].items()}, found, videos, now=now)
+        right += [r.video_id for r in ranked][: len(case["expected_top"])] == case["expected_top"]
+    return {"votes": round(100 * votes, 1), "levels": round(100 * levels, 1),
+            "ranking": round(100 * right / len(cases["ranking"]), 1)}
+
+
 def main() -> None:
     if hasattr(sys.stdout, "reconfigure"):
         sys.stdout.reconfigure(encoding="utf-8", errors="replace")
+    if "--offline" in sys.argv:  # python -m app.benchmark --offline [--write-baseline]
+        scores = offline_scores()
+        print(json.dumps(scores, indent=1))
+        if "--write-baseline" in sys.argv:
+            BASELINE.write_text(json.dumps(scores, indent=1) + "\n", encoding="utf-8")
+            print(f"baseline written: {BASELINE}")
+        return
     parser = argparse.ArgumentParser(description=__doc__.splitlines()[0])
     parser.add_argument("--fresh", action="store_true", help="ignore our saved results and search again")
     parser.add_argument("--out", default="benchmark.html", help="where to write the HTML report")
