@@ -125,6 +125,19 @@ def test_why_line_quotes_and_sites():
     assert len(out.quotes[1]["text"]) <= QUOTE_CHARS + 3 and out.quotes[1]["text"].endswith("...")
 
 
+@pytest.mark.parametrize("item", ["dQw4w9WgXcQ", "book:amazon.com/dp/0262033844", "course:coursera.org/learn/ml",
+                                  "article:example.com/guide", "repo:github.com/a/b"])
+def test_every_kind_gets_quote_with_author_count_and_complaint(item):
+    mentions = [m(item, author="alice", text="clearest intro I found", upvotes=40),
+                m(item, author="bob", site="stackoverflow.com", text="worked for me"),
+                m(item, author="alice", site="stackoverflow.com", text="same person again"),  # the same person counts once
+                m(item, author="eve", vote="against", text="outdated, broke on v3")]
+    out = rank({item: 0.9}, mentions, {}, now=NOW)[0]
+    assert out.quotes[0]["text"] == "clearest intro I found" and out.quotes[0]["author"] == "alice"
+    assert out.why.startswith("Recommended by 2 people on 2 sites") and "1 person warns" in out.why
+    assert out.warnings[0]["text"] == "outdated, broke on v3" and out.warnings[0]["author"] == "eve"
+
+
 def test_level_comes_from_title_and_mentions():
     videos = {"a": VideoIn("a", title="Python crash course for beginners")}
     (r,) = rank({"a": 0.9}, [m("a")], videos, now=NOW)

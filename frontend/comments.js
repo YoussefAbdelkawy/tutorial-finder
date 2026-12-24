@@ -28,7 +28,12 @@ function side(item, cls) {
   mark.textContent = cls.startsWith("pro") ? (viewer ? "Liked" : "Recommended") : cls.includes("serious") ? "Warning" : "Disliked";
   const q = document.createElement("q");
   q.textContent = item.text.replace(/^…/, "");
-  p.append(mark, q, source(item));
+  p.append(mark, q);
+  const from = document.createElement("span"); // who said it, then where
+  from.className = "side-from";
+  if (item.author) from.append(`${item.author} on `);
+  from.append(source(item));
+  p.append(from);
   // Cut to two lines; a tap (or Enter) opens the whole comment and closes it again.
   q.tabIndex = 0;
   q.setAttribute("role", "button");

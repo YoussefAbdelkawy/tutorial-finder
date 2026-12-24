@@ -223,7 +223,7 @@ def _clip(text: str) -> str:
 
 
 def _quote(m: MentionIn) -> dict:
-    return {"text": _clip(m.text), "url": m.url, "site": m.site}
+    return {"text": _clip(m.text), "url": m.url, "site": m.site, "author": m.author}
 
 
 def _short_count(n: int) -> str:
