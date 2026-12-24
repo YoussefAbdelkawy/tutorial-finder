@@ -127,7 +127,9 @@ function card(result) {
   const [best, ...rest] = result.quotes || [];
   const worst = (result.warnings || [])[0] || (result.problems || [])[0];
   const sides = node.querySelector(".sides");
-  if (best) sides.append(side(best, "pro"));
+  // The best quote comes first, ahead of the count line; the complaint stays below it.
+  const lead = node.querySelector(".why");
+  if (best) (lead ? lead.before(side(best, "pro")) : sides.append(side(best, "pro")));
   if (worst) sides.append(side(worst, (result.warnings || []).length ? "con serious" : "con"));
   if (!sides.childElementCount) sides.remove();
 
