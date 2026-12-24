@@ -54,7 +54,7 @@ def test_books_and_courses_come_from_the_library_and_the_shops():
             {"url": "https://www.domestika.org/en/courses/1234-sand-painting", "title": "Sand Painting | Domestika", "content": "learn"},
         ]})
 
-    mentions = run(Settings(tavily_api_key="k"), handler)
+    mentions = run(Settings(_env_file=None, youtube_api_key="", google_books_key="", tavily_api_key="k"), handler)
     by_id = {m.video_id: m for m in mentions}
     assert set(by_id) == {"book:openlibrary.org/works/OL1W", "book:openlibrary.org/works/OL2W",
                           "book:amazon.com/dp/B0BXYZ1234", "course:domestika.org/courses/1234-sand-painting",
@@ -71,7 +71,7 @@ def test_without_a_web_search_key_the_library_still_answers_and_errors_are_skipp
     def handler(request):
         return httpx.Response(500)
 
-    assert run(Settings(tavily_api_key="", serper_api_key=""), handler) == []
+    assert run(Settings(_env_file=None, youtube_api_key="", google_books_key="", tavily_api_key="", serper_api_key=""), handler) == []
 
 
 def test_a_long_subject_is_tried_again_with_its_last_two_words():
@@ -91,7 +91,7 @@ def test_a_long_subject_is_tried_again_with_its_last_two_words():
                 {"url": "https://www.udemy.com/course/barbering-basics/", "title": "Barbering Basics", "content": ""}]})
         return httpx.Response(200, json={"results": []})
 
-    mentions = run(Settings(tavily_api_key="k"), handler, query="how to become a male hair dresser")
+    mentions = run(Settings(_env_file=None, youtube_api_key="", google_books_key="", tavily_api_key="k"), handler, query="how to become a male hair dresser")
     assert {m.video_id for m in mentions} == {"book:openlibrary.org/works/OL9W", "course:udemy.com/course/barbering-basics"}
     assert ("library", "male hair dresser") in asked and ("library", "hair dresser") in asked
     assert ("web", "male hair dresser book") in asked and ("web", "hair dresser book") in asked
@@ -106,7 +106,7 @@ def test_a_short_subject_is_searched_once():
             return httpx.Response(200, json={"docs": []})
         return httpx.Response(200, json={"results": []})
 
-    run(Settings(tavily_api_key="k"), handler)
+    run(Settings(_env_file=None, youtube_api_key="", google_books_key="", tavily_api_key="k"), handler)
     # books, courses (the open web and each course site at once), articles (as typed and as a guide)
     assert sorted(asked) == ["api.tavily.com"] * 10 + ["openlibrary.org"]
 
@@ -128,7 +128,7 @@ def test_the_most_read_library_books_come_first():
                 {"key": f"/works/OL{n}W", "title": f"Sand Art {n}", "readinglog_count": n} for n in range(10)]})
         return httpx.Response(200, json={"results": []})
 
-    mentions = run(Settings(tavily_api_key="", serper_api_key=""), handler)
+    mentions = run(Settings(_env_file=None, youtube_api_key="", google_books_key="", tavily_api_key="", serper_api_key=""), handler)
     assert [m.video_id for m in mentions][:3] == [f"book:openlibrary.org/works/OL{n}W" for n in (9, 8, 7)]
 
 def test_courses_are_first_looked_for_anywhere_on_the_web():
@@ -150,7 +150,7 @@ def test_courses_are_first_looked_for_anywhere_on_the_web():
             ]})
         return httpx.Response(200, json={"results": []})
 
-    mentions = run(Settings(tavily_api_key="k"), handler, query="how to use claude")
+    mentions = run(Settings(_env_file=None, youtube_api_key="", google_books_key="", tavily_api_key="k"), handler, query="how to use claude")
     courses = {m.video_id for m in mentions if m.video_id.startswith("course:")}
     assert courses == {"course:anthropic.skilljar.com/claude-101", "course:coursera.org/learn/claude-code-in-action",
                        "course:school.example.com/courses/claude-for-work"}
