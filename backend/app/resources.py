@@ -41,7 +41,7 @@ _ANCHOR_RE = re.compile(r"<a\b[^>]*?href\s*=\s*[\"']([^\"']+)[\"'][^>]*>(.*?)</a
 _MARKDOWN_LINK_RE = re.compile(r"\[([^\]]{1,300})\]\((https?://[^)\s]+)\)")
 _CHROME_RE = re.compile(r"<(nav|header|footer|aside)\b[^>]*>.*?</\1\s*>", re.IGNORECASE | re.S)
 _TAG_RE = re.compile(r"<[^>]+>")
-_ASIN_RE = re.compile(r"/(?:dp|gp/product|gp/aw/d|exec/obidos/asin)/([A-Z0-9]{10})(?:[/?]|$)", re.IGNORECASE)
+_ASIN_RE = re.compile(r"/(?:dp|gp/product|gp/aw/d|gp/offer-listing|exec/obidos/asin)/([A-Z0-9]{10})(?:[/?]|$)", re.IGNORECASE)
 
 
 @dataclass(frozen=True)
@@ -110,6 +110,36 @@ def classify(url: str) -> Resource | None:
     return Resource(id=f"{kind}:{canonical}", kind=kind, url="https://" + canonical, title=title)
 
 
+def page_as_article(url: str, loose: bool = False) -> Resource | None:
+    """A web search result as an article: a single post or guide, not a home page, a section or a shop.
+
+    classify() only knows articles on blog sites; a search result for "how to become a hairdresser"
+    is mostly career guides on other sites, which name the post in the address: /how-to-become-a-barber.
+    loose: the page was found by searching for the subject itself, so any page below the home page
+    counts (/careers/hairdresser.html), not only an address that reads like a post's name.
+    """
+    found = classify(url)
+    if found is not None:
+        return found if found.kind == "article" else None  # a book, course or repo is not an article
+    try:
+        parts = urlsplit(html.unescape(url.strip()))
+    except ValueError:
+        return None
+    host, segs = _host(parts.netloc), _seg(parts.path)
+    if parts.scheme not in ("http", "https") or "." not in host or not segs:
+        return None
+    if host.endswith("wikipedia.org") and segs[0] == "wiki" and len(segs) == 2 and ":" not in segs[1]:
+        return Resource(f"article:{host}/wiki/{segs[1]}", "article", f"https://{host}/wiki/{segs[1]}",
+                        unquote(segs[1]).replace("_", " "))
+    slug = re.sub(r"\.(?:html?|php|aspx?)$", "", segs[-1], flags=re.I)
+    if slug.lower() in _ARTICLE_SECTIONS or len(slug) < (4 if loose else 8):
+        return None
+    if not loose and not re.search(r"[a-z]{2,}[-_][a-z]{2,}", slug, re.I):
+        return None
+    path = f"{host}/{'/'.join(segs)}"
+    return Resource(f"article:{path.lower()}", "article", "https://" + path, _slug_title(slug))
+
+
 def _repo(host: str, segs: list[str]):
     if host not in ("github.com", "gitlab.com", "codeberg.org") or len(segs) < 2:
         return None
@@ -129,10 +159,13 @@ def _book(host: str, segs: list[str], parts):
         before = parts.path[: asin.start()]
         title = _slug_title(_seg(before)[-1]) if _seg(before) else None
         return "book", f"amazon.com/dp/{asin.group(1).upper()}", title
-    if host == "goodreads.com" and segs[:2] == ["book", "show"] and len(segs) == 3:
-        number = re.match(r"\d+", segs[2])
+    # goodreads.com/book/show/123-title, and the same book's other pages: /book/123-title/get_a_copy
+    show = segs[:2] == ["book", "show"] and len(segs) == 3
+    if host == "goodreads.com" and (show or segs[:1] == ["book"] and len(segs) >= 2 and re.match(r"\d", segs[1])):
+        slug = segs[2] if show else segs[1]
+        number = re.match(r"\d+", slug)
         if number:
-            rest = segs[2][number.end():].lstrip(".-_")
+            rest = slug[number.end():].lstrip(".-_")
             return "book", f"goodreads.com/book/show/{number.group(0)}", _slug_title(rest) if rest else None
     if host == "oreilly.com" and segs[:2] == ["library", "view"] and len(segs) >= 4:
         return "book", f"oreilly.com/library/view/{segs[2]}/{segs[3]}".lower(), _slug_title(segs[2])
@@ -142,7 +175,7 @@ def _book(host: str, segs: list[str], parts):
         return "book", f"pragprog.com/titles/{segs[1]}".lower(), None
     if host == "leanpub.com" and len(segs) == 1 and segs[0] not in ("bookstore", "courses", "login"):
         return "book", f"leanpub.com/{segs[0]}".lower(), _slug_title(segs[0])
-    if host == "bookshop.org" and len(segs) >= 3 and segs[:2] == ["p", "books"]:
+    if (host == "bookshop.org" or host.endswith(".bookshop.org")) and len(segs) >= 3 and segs[:2] == ["p", "books"]:
         return "book", f"bookshop.org/p/books/{segs[2]}".lower(), _slug_title(segs[2])
     if host == "barnesandnoble.com" and len(segs) >= 3 and segs[0] == "w":
         return "book", f"barnesandnoble.com/w/{segs[1]}/{segs[2]}".lower(), _slug_title(segs[1])
@@ -210,6 +243,46 @@ _WHOLE_SITE_BOOKS = {
 }
 
 
+_COURSE_WORDS = frozenset("course courses class classes training trainings program programs programme workshop "
+                          "workshops masterclass bootcamp".split())
+_COURSE_SCHOOLS = ("skilljar.com", "teachable.com", "thinkific.com", "kajabi.com", "podia.com", "maven.com")
+
+
+def page_as_course(url: str) -> Resource | None:
+    """A web search result as one course on any site: /courses/watercolor-for-beginners, academy.x/p/claude-101.
+
+    classify() knows the big course shops; a plain search for "<subject> course" also finds the course
+    pages of schools, companies and creators (Anthropic's own courses, a pastry school's lava cake class).
+    The address names one course: a course word, then the course's own name, or a course school's page.
+    """
+    found = classify(url)
+    if found is not None:
+        return found if found.kind == "course" else None
+    try:
+        parts = urlsplit(html.unescape(url.strip()))
+    except ValueError:
+        return None
+    host, segs = _host(parts.netloc), [s.lower() for s in _seg(parts.path)]
+    if parts.scheme not in ("http", "https") or "." not in host or not segs:
+        return None
+    school = any(host.endswith("." + h) for h in _COURSE_SCHOOLS)
+    at = next((n for n, s in enumerate(segs[:-1]) if s in _COURSE_WORDS), None)
+    if at is None and not school:
+        return None
+    rest = segs[at + 1:] if at is not None else [s for s in segs if s not in ("p", "courses", "course")]
+    if not rest or len(rest) > 2:
+        return None
+    slug = re.sub(r"\.(?:html?|php|aspx?)$", "", rest[0])
+    if slug in _COURSE_LISTS or len(slug) < 4 or not re.search(r"[a-z]{3}", slug):
+        return None
+    path = f"{host}/{'/'.join(segs[:segs.index(rest[0]) + 1])}"
+    return Resource(f"course:{path}", "course", "https://" + path, _slug_title(slug))
+
+
+_COURSE_LISTS = frozenset("area category categories topic topics browse search free all catalog catalogue online "
+                          "list page tag tags".split())
+
+
 def _course(host: str, segs: list[str]):
     if host == "doc.rust-lang.org":
         return ("book", "doc.rust-lang.org/book", "The Rust Programming Language") if segs[:1] == ["book"] else None
@@ -234,6 +307,8 @@ def _course(host: str, segs: list[str]):
         segs = segs[1:]
     if len(segs) < length or segs[0] not in firsts:
         return None
+    if segs[1] in ("area", "category", "categories", "topic", "topics", "browse", "search", "free"):
+        return None  # a list of courses (domestika.org/courses/area/104-watercolor), not one course
     if host == "edx.org" and segs[0] == "learn" and len(segs) >= 3:
         length = 3  # edx.org/learn/<subject>/<course>
     if host == "ocw.mit.edu" and len(segs) >= 3 and not re.search(r"\d", segs[1]):

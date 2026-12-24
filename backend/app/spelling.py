@@ -130,7 +130,7 @@ def fix_query(query: str) -> str:
 
 ARTICLES = {"a", "an", "the"}
 VOWELS = "aeiou"
-SPLIT_MIN_COUNT = 1_000_000  # the longer half of a split must be at least this common
+SPLIT_MIN_COUNT = 200_000  # "toanimate" -> "to animate" (animate: 956k); the longer half of a split must be at least this common
 VOWEL_LEAD = 2  # the vowel fix must be this many times more common than the next one
 
 

@@ -7,6 +7,10 @@
   <meta name="description" content="Find the videos, books, courses and repos that real communities recommend, ranked by how well they match what you want to learn.">
   <meta name="theme-color" content="#f7f8fa" media="(prefers-color-scheme: light)">
   <meta name="theme-color" content="#141416" media="(prefers-color-scheme: dark)">
+  <meta property="og:title" content="Tutorial Finder">
+  <meta property="og:description" content="Type any topic. Get the videos, books, courses and articles real people recommend, with the reasons and the complaints.">
+  <meta property="og:type" content="website">
+  <link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24'%3E%3Crect width='24' height='24' rx='6' fill='%23141416'/%3E%3Cpath d='M6 7h8.5a3.5 3.5 0 0 1 0 7H10l-4 3z' fill='%23ffd43b'/%3E%3C/svg%3E">
   <link rel="preconnect" href="https://fonts.googleapis.com">
   <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
   <link rel="preconnect" href="https://i.ytimg.com">
@@ -33,7 +37,7 @@
     </a>
     <form id="search" class="ask" role="search" novalidate>
       <label for="q" class="ask-label">What do you want to learn?</label>
-      <p class="lede">Videos, books, courses and repos that people on Reddit, Stack Exchange, Hacker News and forums actually recommend, ranked for your question.</p>
+      <p class="lede">Videos, books, courses and articles that real people recommend on forums, Reddit, Stack Exchange, Hacker News and in YouTube comments, ranked for your question.</p>
       <div class="ask-row">
         <svg class="icon ask-icon" aria-hidden="true"><use href="#i-search"/></svg>
         <input id="q" name="q" type="search" autocomplete="off" spellcheck="true" minlength="2" maxlength="200"
@@ -46,8 +50,8 @@
         <button type="button" class="try">sourdough starter</button>
         <button type="button" class="try">guitar barre chords</button>
         <button type="button" class="try">learn rust</button>
-        <button type="button" class="try">red velvet cookies</button>
       </div>
+      <div id="recent" class="tries recent" aria-label="Your recent searches" hidden></div>
     </form>
     <button type="button" id="theme" class="theme" aria-label="Switch to dark mode"><svg class="icon" aria-hidden="true"><use href="#i-moon"/></svg></button>
   </header>
@@ -84,6 +88,11 @@
       <div id="status" class="status" role="status" aria-live="polite"></div>
       <p id="level-note" class="level-note" hidden>None of these results say which level they're for.</p>
     </div>
+    <div id="progress" class="progress" hidden>
+      <p class="progress-head"><span class="spinner" aria-hidden="true"></span><strong class="progress-title"></strong></p>
+      <p class="progress-text"></p>
+      <div class="progress-bar" aria-hidden="true"><span></span></div>
+    </div>
     <p id="note" class="note" hidden></p>
 
     <section id="empty" class="empty" hidden aria-labelledby="empty-title">
@@ -105,8 +114,8 @@
         <h2 class="title"><a target="_blank" rel="noopener"></a></h2>
         <p class="meta"></p>
         <p class="why"><svg class="icon" aria-hidden="true"><use href="#i-check"/></svg><span></span></p>
-        <ul class="warnings"></ul>
-        <blockquote class="quote"><p></p><cite></cite></blockquote>
+        <div class="sides"></div>
+        <details class="comments-more"><summary></summary><div class="more-body"></div></details>
         <details class="more"><summary>Details</summary><div class="more-body"></div></details>
       </div>
     </li>

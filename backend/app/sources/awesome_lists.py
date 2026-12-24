@@ -27,7 +27,7 @@ from sqlalchemy.orm import Session
 
 from app.cache import cached_fetch
 from app.sources.base import RawMention, Source, Tier
-from app.sources.text import has_word, query_words
+from app.sources.text import has_word, core_words, query_words
 from app.topics import Topic
 from app.resources import find_links
 from app.youtube_links import watch_url
@@ -59,7 +59,7 @@ class AwesomeListsSource(Source):
         self.cache = cache
 
     async def search(self, query: str, topic: Topic) -> list[RawMention]:
-        words = query_words(query)
+        words = core_words(query)
         lists = list(topic.awesome_lists)[:MAX_LISTS]
         if not words or not lists:
             return []

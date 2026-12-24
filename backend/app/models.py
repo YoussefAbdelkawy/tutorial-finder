@@ -105,6 +105,7 @@ class Video(Base):
     level: Mapped[str | None] = mapped_column(String(16))
     thumbnail_url: Mapped[str | None] = mapped_column(Text)
     summary: Mapped[list | None] = mapped_column(JSONType)  # bullets from the description (app/summary.py)
+    info: Mapped[dict | None] = mapped_column(JSONType)  # books: authors, year, pages, rating (app/book_info.py)
     meta_fetched_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
 
 

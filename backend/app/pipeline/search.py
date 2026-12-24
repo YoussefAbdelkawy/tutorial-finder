@@ -12,6 +12,7 @@ Steps:
 """
 
 import asyncio
+import re
 import logging
 import time
 from collections.abc import Callable
@@ -29,6 +30,7 @@ from app.sources.devto import DevToSource
 from app.sources.discourse import DiscourseSource
 from app.sources.github_lists import GitHubListsSource
 from app.sources.hackernews import HackerNewsSource
+from app.sources.resourcesearch import ResourceSearchSource
 from app.sources.stackexchange import StackExchangeSource
 from app.sources.videosearch import VideoSearchSource
 from app.sources.youtubesearch import YouTubeSearchSource
@@ -66,6 +68,7 @@ def build_sources(client: httpx.AsyncClient, settings: Settings, cache: Session 
         DiscourseSource(client, cache),
         WebSearchSource(client, settings, cache),
         VideoSearchSource(client, settings, cache),
+        ResourceSearchSource(client, settings, cache),
         YouTubeSearchSource(client, settings, cache),
         DevToSource(client, cache),
     ]
@@ -192,8 +195,8 @@ def _save_resource_titles(session: Session, mentions: list[RawMention]) -> None:
         row = rows.get(item_id)
         if row is None:
             session.add(Video(video_id=item_id, status="ok", title=title))
-        elif not row.title and title:
-            row.title = title
+        elif title and (not row.title or re.match(r"get a copy of |.+ a book by ", row.title, re.I)):
+            row.title = title  # (a shop title saved before "Get a copy of" or "a book by X" was cut off)
     session.flush()
 
 async def _main(query: str) -> None:

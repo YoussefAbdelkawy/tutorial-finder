@@ -57,14 +57,19 @@ def fake_web(requests_seen):
     return handler
 
 
-def run(settings, query="learn python", seen=None):
+def run(settings, query="learn python", seen=None, pages_too=False):
+    """The mentions found; pages_too keeps the result pages themselves as article candidates too."""
     seen = [] if seen is None else seen
 
     async def go():
         async with httpx.AsyncClient(transport=httpx.MockTransport(fake_web(seen))) as client:
             return await WebSearchSource(client, settings).search(query, TOPIC)
 
-    return asyncio.run(go())
+    return [m for m in asyncio.run(go()) if pages_too or not is_page_itself(m)]
+
+
+def is_page_itself(m):
+    return m.video_id.startswith("article:") and m.tier == Tier.SEARCH
 
 
 TAVILY = Settings(_env_file=None, tavily_api_key="tvly-test")
@@ -201,7 +206,7 @@ def test_one_failing_phrasing_does_not_stop_the_others():
         async with httpx.AsyncClient(transport=httpx.MockTransport(handler)) as client:
             return await WebSearchSource(client, TAVILY).search("learn python", TOPIC)
 
-    assert len(asyncio.run(go())) == 4
+    assert len([m for m in asyncio.run(go()) if not is_page_itself(m)]) == 4
 
 
 def test_reddit_phrasing_names_the_topics_subreddit():
@@ -341,6 +346,28 @@ def test_switches_to_serper_when_tavily_is_out_of_credits(monkeypatch):
     assert "api.tavily.com" not in calls  # later searches skip Tavily
 
 
+def test_parallel_calls_all_fall_back_to_serper(monkeypatch):
+    """Searches sent to Tavily together all switch to Serper, not just the first one to hear 432."""
+    from app.sources import websearch
+
+    monkeypatch.setattr(websearch, "_tavily_out_of_credits", False)
+    both = Settings(_env_file=None, tavily_api_key="t", serper_api_key="s")
+
+    async def handler(request):
+        if str(request.url).startswith("https://api.tavily.com"):
+            await asyncio.sleep(0.05 if b"second" in request.content else 0)  # answers one after the other
+            return httpx.Response(432, json={"detail": {"error": "usage limit"}})
+        return httpx.Response(200, json=SERPER_RESPONSE)
+
+    async def go():
+        async with httpx.AsyncClient(transport=httpx.MockTransport(handler)) as client:
+            source = WebSearchSource(client, both)
+            return await asyncio.gather(source._search_web("first"), source._search_web("second"))
+
+    first, second = asyncio.run(go())
+    assert first and second  # both served by Serper
+
+
 def test_tavily_out_of_credits_without_serper_is_reported(monkeypatch):
     from app.sources import websearch
 
@@ -440,3 +467,33 @@ def test_course_titles_lose_page_clutter():
     assert _page_title("Online Course: Python 3 Decorators from Pluralsight | Class Central") == \
         "Python 3 Decorators from Pluralsight"
     assert _page_title('"Chord Chemistry"') == "Chord Chemistry"
+
+
+def test_serper_is_always_asked_for_ten_results():
+    """Serper rejects num=8, 15 or 20 with 400 Bad Request; extra results are dropped here."""
+    sent = []
+
+    def handler(request):
+        body = json.loads(request.content)
+        sent.append(body["num"])
+        organic = [{"link": f"https://youtu.be/{i:011d}", "title": "t", "snippet": "s"} for i in range(body["num"])]
+        return httpx.Response(200, json={"organic": organic})
+
+    async def go():
+        async with httpx.AsyncClient(transport=httpx.MockTransport(handler)) as client:
+            source = WebSearchSource(client, SERPER)
+            return [await source._search_web("q", youtube_only=True, max_results=15),
+                    await source._search_web("q", max_results=8, only=("oreilly.com",))]
+
+    fifteen, eight = asyncio.run(go())
+    assert sent == [10, 10]
+    assert len(fifteen) == 10 and len(eight) == 8
+
+
+def test_result_pages_are_article_candidates_for_any_topic():
+    # Seen live: "how to become a male hair dresser" had 0 articles though the search found career guides.
+    pages = [m for m in run(TAVILY, pages_too=True) if is_page_itself(m)]
+    assert [(m.video_id, m.title) for m in pages] == [
+        ("article:realpython.com/best-python-videos", "Best Python videos"),
+        ("article:cs.stanford.edu/python-notes", "CS notes"),
+    ]  # not the reddit thread (a forum) and not the YouTube video

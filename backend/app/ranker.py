@@ -43,7 +43,7 @@ from collections.abc import Iterable
 from dataclasses import dataclass, field, replace
 from datetime import UTC, datetime
 
-from app.levels import detect_level, level_boost
+from app.levels import GUESS_REASON, explain_level, level_boost
 from app.ownership import is_own_site, is_self_promotion  # noqa: F401 - is_own_site re-exported for tests
 from app.sources.base import Tier
 
@@ -60,16 +60,33 @@ MIN_RELEVANCE = 0.35  # below this the video is about something else
 RELATIVE_RELEVANCE = 0.5  # and below this share of the best match, it's a weak match next to real ones
 MAX_QUOTES = 2
 MAX_WARNINGS = 2
+MAX_PROBLEMS = 3  # complaints listed on a card under "Had problems"
 MORE_QUOTES = 8
 BIG_PAGE = 20  # a page or list that links more items than this in one search...
 BIG_PAGE_WEIGHT = 0.4  # ...vouches for each one less: one line among hundreds isn't a strong pick  # quotes past the first few, behind "more of what people said" on the card
-QUOTE_CHARS = 220
+QUOTE_CHARS = 600  # whole comments: the page cuts them to two lines and opens them on a tap
 REUPLOAD_SECONDS = 5  # durations this close count as the same video
 THIN_EVIDENCE = 0.6  # backed only by one bare link (a list line, no words of its own): counts for less
 LIST_SOURCES = ("awesome_lists", "github_lists")  # their lines are "for" by being listed, not by saying why
 MIN_AGREE = 10  # likes on the "it worked" comments worth mentioning on the card
 AGREE_BOOST = 4  # a viewer's weight grows by log10(likes + 1) / AGREE_BOOST, so 10k likes count twice
 MIN_VIEWER_WARNINGS = 2  # one unhappy commenter isn't a warning; two or more are shown
+# A viewer comment becomes a red warning only when it says the video is wrong or doesn't work. "A bit
+# confusing", "too fast" or a joke about the plot still count as problems (and show as the main complaint),
+# but they are opinions, not a reason to warn people off the video.
+SERIOUS_COMPLAINT = re.compile(
+    r"\b(didn'?t work|did not work|doesn'?t work|not working|(?:it|this|mine|recipe|bread|dough|loaf|method) failed|"
+    r"failed for me|came out (?:bad|terrible|dry|burnt|flat|wrong)|turned out (?:bad|terrible|dry|burnt|flat)|"
+    r"(?:missing|skipped) (?:a )?steps?|clickbait|waste of time|wrong|incorrect|misleading|"
+    # outdated said of the video, not of a career ("animation will become an outdated skill")
+    r"(?:is|it'?s|now|already|bit|quite|very|so|pretty|totally|completely|kinda|super) outdated|"
+    r"(?<![\w ])outdated|outdated (?:now|info|information|version|tutorial|video|method|interface|ui)\b|"
+    r"(?:is|are) (?:a )?scam|don'?t (?:buy|follow|watch))", re.IGNORECASE)
+
+
+def is_serious(text: str) -> bool:
+    """Says the video is wrong, outdated or didn't work (not just hard to follow)."""
+    return bool(SERIOUS_COMPLAINT.search(text or ""))
 MAX_PER_SOURCE = 2  # places per channel and per recommending site, before the rest get a turn
 VIEWER_SITE = "YouTube comments"  # app/comments.SITE: every video has its own, so it isn't one source
 _VOTE_STRENGTH = {"against": 2, "for": 1, "none": 0}  # a person's strongest vote wins
@@ -162,11 +179,23 @@ def _title_key(title: str | None) -> str:
     return re.sub(r"[^a-z0-9]+", " ", (title or "").lower()).strip()
 
 
+def _is_book(item_id: str) -> bool:
+    return item_id.startswith("book:")
+
+
+def _is_course(video_id: str) -> bool:
+    return video_id.startswith("course:")
+
+
+def _course_site(video_id: str) -> str:
+    return video_id.split(":", 1)[1].split("/", 1)[0] if _is_course(video_id) else ""
+
+
 def find_reuploads(videos: dict[str, VideoIn], mention_count: dict[str, int]) -> dict[str, str]:
     """Map each re-upload's ID to the copy we keep (the one with the most mentions)."""
     groups: dict[str, list[VideoIn]] = defaultdict(list)
     for v in videos.values():
-        if _title_key(v.title) and (v.duration_s or v.channel):
+        if _title_key(v.title) and (v.duration_s or v.channel or _is_book(v.video_id) or _is_course(v.video_id)):
             groups[_title_key(v.title)].append(v)
     alias: dict[str, str] = {}
     for copies in groups.values():
@@ -177,7 +206,11 @@ def find_reuploads(videos: dict[str, VideoIn], mention_count: dict[str, int]) ->
             for other in copies[keep_i + 1:]:
                 same_length = bool(keep.duration_s and other.duration_s) and abs(other.duration_s - keep.duration_s) <= REUPLOAD_SECONDS
                 same_channel = bool(keep.channel) and (other.channel or "").lower() == keep.channel.lower()
-                if other.video_id not in alias and (same_length or same_channel):
+                # Two shop pages for one book (paperback and Kindle) are one result.
+                same_book = _is_book(keep.video_id) and _is_book(other.video_id)
+                # One course under two addresses on the same site (udemy.com/course/blendercourse and /ultimateblendercourse).
+                same_course = _is_course(keep.video_id) and _course_site(keep.video_id) == _course_site(other.video_id)
+                if other.video_id not in alias and (same_length or same_channel or same_book or same_course):
                     alias[other.video_id] = keep.video_id
     return alias
 
@@ -321,8 +354,9 @@ def rank(
         fans = [m for m in people.values() if m.vote != "against" and Tier(m.tier).recommends]
         critics = [m for m in people.values() if m.vote == "against" and Tier(m.tier).recommends]
         viewer_critics = [m for m in critics if m.tier == Tier.VIEWER]
-        if len(viewer_critics) < MIN_VIEWER_WARNINGS:
-            critics = [m for m in critics if m.tier != Tier.VIEWER]  # one unhappy viewer isn't a warning...
+        serious = [m for m in viewer_critics if is_serious(m.text)]
+        # one unhappy viewer isn't a warning, and neither is "a bit confusing"...
+        critics = [m for m in critics if m.tier != Tier.VIEWER] + (serious if len(serious) >= MIN_VIEWER_WARNINGS else [])
         site_counts: dict[str, int] = defaultdict(int)
         for m in fans:
             site_counts[m.site] += 1
@@ -336,6 +370,10 @@ def rank(
                 for m in sorted(critics + viewer_critics, key=lambda m: m.tier) + best_first
                 if m.text.strip() and _quote(m)["url"] not in shown]
         more = list({q["url"]: q for q in more}.values())[:MORE_QUOTES]
+        # Every complaint, one unhappy viewer included, so a card can show both sides next to each other.
+        problems = list({q["url"]: q for q in (_quote(m) for m in sorted(
+            critics + viewer_critics, key=lambda m: (m.tier != Tier.VIEWER, -(m.upvotes or 0))) if m.text.strip())
+        }.values())[:MAX_PROBLEMS]
         viewers_for = sum(1 for m in fans if m.tier == Tier.VIEWER and m.vote == "for")
         agree = sum(m.upvotes or 0 for m in fans if m.tier == Tier.VIEWER and m.vote == "for")
         read = sum((comments_read or {}).get(g, 0) for g in group) or None
@@ -349,11 +387,17 @@ def rank(
         thin = len(people) == 1 and all(
             (m.vote == "none" or m.source in LIST_SOURCES) and m.tier != Tier.VIEWER and Tier(m.tier).recommends
             for m in people.values())
-        level = (levels or {}).get(vid) or detect_level(video.title if video else None, [m.text for m in ms],
-                                                        video.summary if video else ())
+        # A search match's text is the creator's own description, not someone who used it: it counts
+        # once, as the description, and only when there is no description already.
+        said = [m.text for m in ms if Tier(m.tier).recommends]
+        about = (video.summary if video and video.summary else
+                 [m.text for m in ms if not Tier(m.tier).recommends][:1])
+        level, level_reason = explain_level(video.title if video else None, said, about)
+        if (levels or {}).get(vid):  # Claude mode's judgement
+            level, level_reason = levels[vid], "Judged by Claude from the title and description"
         level_basis = "stated" if level != "unclear" else None
         if level == "unclear" and (guessed_levels or {}).get(vid):
-            level, level_basis = guessed_levels[vid], "guessed"
+            level, level_basis, level_reason = guessed_levels[vid], "guessed", GUESS_REASON
         score = (rel ** RELEVANCE_POWER * trust_boost(trust) * popularity(views, most_views)
                  * level_boost(asked, level)
                  * (THIN_EVIDENCE if thin else 1.0)
@@ -381,6 +425,9 @@ def rank(
                 details={"viewers": {"for": viewers_for, "against": len(viewer_critics), "read": read,
                                      "likes": agree},
                          "level_basis": level_basis,
+                         "level": level,
+                         "level_reason": level_reason,
+                         "problems": problems,
                          "more_quotes": more},
             )
         )

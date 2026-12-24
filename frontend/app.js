@@ -46,6 +46,41 @@ const HINT = hint.textContent;
 const SLOW_MS = 400; // only show the loading message if the answer isn't instant
 const SKELETONS = 4;
 
+// The big "still searching" box: what is on screen already and what is still being looked for.
+// The bar fills over about EXPECTED_S seconds and stops at 90% until the full list arrives.
+const progress = document.getElementById("progress");
+const EXPECTED_S = 14;
+const STILL = { book: "books", course: "courses", article: "articles", repo: "GitHub repos" };
+
+function showProgress(results) {
+  const bar = progress.querySelector(".progress-bar span");
+  if (results === null) { // done
+    progress.hidden = true;
+    bar.style.transition = "none";
+    bar.style.width = "0";
+    return;
+  }
+  const first = progress.hidden;
+  progress.hidden = false;
+  const have = new Set(results.map((r) => tabOf(kindOf(r))));
+  const missing = Object.entries(STILL).filter(([k]) => k !== "repo" && !have.has(k)).map(([, name]) => name);
+  progress.querySelector(".progress-title").textContent = results.length
+    ? `Showing the first ${counted(results)}. Still searching…`
+    : "Searching…";
+  const looking = [...missing, "what people say in YouTube comments", "the best order for everything"];
+  progress.querySelector(".progress-text").textContent =
+    `Still looking for ${looking.slice(0, -1).join(", ")} and ${looking.at(-1)}. ` +
+    "The list below will grow and may reorder. This usually takes 10 to 20 seconds.";
+  if (first) {
+    bar.style.transition = "none";
+    bar.style.width = "4%";
+    requestAnimationFrame(() => requestAnimationFrame(() => {
+      bar.style.transition = `width ${EXPECTED_S}s cubic-bezier(.2,.6,.4,1)`;
+      bar.style.width = "90%";
+    }));
+  }
+}
+
 function setStatus(text) {
   status.textContent = text;
   status.classList.remove("error");
@@ -92,7 +127,6 @@ function views(count, noun = "view") {
 function facts(result) {
   const parts = [];
   if (result.view_count != null) parts.push(views(result.view_count));
-  if (result.like_count != null) parts.push(views(result.like_count, "like"));
   if (result.comment_count != null) parts.push(views(result.comment_count, "comment"));
   if (!result.is_playlist && result.duration_s) parts.push(duration(result.duration_s)); // playlists show a count in the type tag
   if (result.jump_to_s) parts.push(`Starts at ${clock(result.jump_to_s)}`);
@@ -100,9 +134,19 @@ function facts(result) {
   return parts;
 }
 
+// Links come from other people's comments and pages: only ever open web addresses, never javascript: or data:.
+function safeHref(url) {
+  try {
+    const parsed = new URL(url, location.href);
+    return parsed.protocol === "https:" || parsed.protocol === "http:" ? parsed.href : "#";
+  } catch {
+    return "#";
+  }
+}
+
 function source(item) {
   const from = document.createElement("a");
-  from.href = item.url;
+  from.href = safeHref(item.url);
   from.target = "_blank";
   from.rel = "noopener";
   from.textContent = item.site;
@@ -117,6 +161,66 @@ function said(item, cls) {
   q.textContent = item.text;
   li.append(q, " ", source(item));
   return li;
+}
+
+// One side of what people said, on the card: a mark, the comment cut to two lines, where it was said.
+function side(item, cls) {
+  const p = document.createElement("p");
+  p.className = `side ${cls}`;
+  const mark = document.createElement("span");
+  mark.className = "side-mark";
+  const viewer = item.site === "YouTube comments"; // a web page recommends; a viewer likes or dislikes
+  mark.textContent = cls.startsWith("pro") ? (viewer ? "Liked" : "Recommended") : cls.includes("serious") ? "Warning" : "Disliked";
+  const q = document.createElement("q");
+  q.textContent = item.text.replace(/^…/, "");
+  p.append(mark, q, source(item));
+  // Cut to two lines; a tap (or Enter) opens the whole comment and closes it again.
+  q.tabIndex = 0;
+  q.setAttribute("role", "button");
+  q.setAttribute("aria-expanded", "false");
+  q.title = "Show the whole comment";
+  const toggle = () => {
+    const open = p.classList.toggle("open");
+    q.setAttribute("aria-expanded", String(open));
+    q.title = open ? "Show less" : "Show the whole comment";
+  };
+  q.addEventListener("click", toggle);
+  q.addEventListener("keydown", (e) => { if (e.key === "Enter" || e.key === " ") { e.preventDefault(); toggle(); } });
+  return p;
+}
+
+// The comments under Details: all of them, or only the helpful or the critical ones.
+function commentList(comments) {
+  const wrap = document.createElement("div");
+  wrap.className = "comments";
+  const good = comments.filter((q) => q.tone !== "against").length;
+  const bad = comments.length - good;
+  const bar = document.createElement("div");
+  bar.className = "comment-filter";
+  bar.setAttribute("role", "group");
+  bar.setAttribute("aria-label", "Show comments");
+  const ul = document.createElement("ul");
+  ul.className = "said";
+  comments.forEach((q) => {
+    const li = said(q, q.tone === "against" ? "said-con" : "said-pro");
+    li.dataset.tone = q.tone === "against" ? "con" : "pro";
+    ul.append(li);
+  });
+  const options = [["all", `All ${comments.length}`], ["pro", `Helpful ${good}`], ["con", `Critical ${bad}`]];
+  for (const [tone, label] of options) {
+    if ((tone === "pro" && !good) || (tone === "con" && !bad)) continue;
+    const b = document.createElement("button");
+    b.type = "button";
+    b.textContent = label;
+    b.setAttribute("aria-pressed", String(tone === "all"));
+    b.addEventListener("click", () => {
+      bar.querySelectorAll("button").forEach((x) => x.setAttribute("aria-pressed", String(x === b)));
+      ul.querySelectorAll("li").forEach((li) => { li.hidden = tone !== "all" && li.dataset.tone !== tone; });
+    });
+    bar.append(b);
+  }
+  wrap.append(...(bar.childElementCount > 2 ? [bar] : []), ul);
+  return wrap;
 }
 
 // Where a result's picture can come from, best first. YouTube gives videos one; for the rest we
@@ -177,7 +281,7 @@ function picture(thumb, result, type) {
 
 function card(result) {
   const node = template.content.firstElementChild.cloneNode(true);
-  const url = result.url;
+  const url = safeHref(result.url);
   const type = kindOf(result);
   node.dataset.kind = type;
   const thumb = node.querySelector(".thumb");
@@ -201,19 +305,31 @@ function card(result) {
 
   // One quiet line: where it's from, what it is, then the facts.
   const meta = node.querySelector(".meta");
-  const bits = [isVideo(result) ? (result.channel || "YouTube") : host(url), KINDS[type]?.[0] || "Link"];
+  const info = type === "book" ? result.info || {} : {};
+  const bits = isVideo(result) ? [result.channel || "YouTube", KINDS[type]?.[0] || "Link"]
+    : type === "book" && result.channel ? [`by ${result.channel}`, "Book", host(url)]
+    : [host(url), KINDS[type]?.[0] || "Link"];
+  if (info.pages) bits.push(`${info.pages} pages`);
   // Length sits on the picture and the comment count is in the line below, so they aren't repeated here.
   const skip = new Set([type === "video" ? duration(result.duration_s) : null,
     result.comment_count != null ? views(result.comment_count, "comment") : null]);
   for (const text of facts(result)) if (!skip.has(text)) bits.push(text);
-  if (LEVELS.includes(result.level)) bits.push(result.level[0].toUpperCase() + result.level.slice(1));
+  const levelName = LEVELS.includes(result.level) ? result.level[0].toUpperCase() + result.level.slice(1) : "";
+  const guessed = result.level_basis === "guessed";
+  const levelAt = levelName ? bits.push(guessed ? `${levelName} (guess)` : levelName) - 1 : -1;
   if (result.has_captions) bits.push("Captions");
   bits.forEach((text, i) => {
     const span = document.createElement("span");
     span.textContent = text;
     if (i === 0) span.className = "from";
+    if (i === levelAt && result.level_reason) { // hover says why it has this level
+      span.className = "level";
+      span.title = result.level_reason;
+    }
     meta.append(span);
   });
+
+  if (type === "book") bookLines(node, result, info, levelName);
 
   const why = node.querySelector(".why");
   why.querySelector("span").textContent = result.why || "";
@@ -221,24 +337,34 @@ function card(result) {
     why.classList.add("weak");
     why.querySelector("svg").remove();
   }
-  if (!result.why) why.remove();
+  // A book with ratings or reader counts already says how it's received: "nobody recommended it" is noise.
+  const readerData = type === "book" && (info.ratings || info.readers || info.want);
+  // The comment bar below says the same as a why made only of YouTube comments, so it isn't said twice.
+  const onlyComments = (result.sites || []).every((s) => s === "YouTube comments");
+  const hasBalance = isVideo(result) && result.viewers?.read && (result.viewers.for || result.viewers.against);
+  if (!result.why || (!result.recommenders && readerData) || (hasBalance && onlyComments)) why.remove();
 
-  const warnings = node.querySelector(".warnings");
-  (result.warnings || []).forEach((w) => warnings.append(said(w, "warning")));
-  if (!warnings.childElementCount) warnings.remove();
+  balance(node.querySelector(".why") || node.querySelector(".meta"), result);
 
-  // The best quote shows; the rest wait under Details.
+  // One line for each side: the best thing people said, and the worst (a serious warning first).
+  // Each is cut to two lines; the full comments wait under Details.
   const [best, ...rest] = result.quotes || [];
-  const quote = node.querySelector(".quote");
-  if (best) {
-    quote.querySelector("p").textContent = best.text;
-    quote.querySelector("cite").append(source(best));
-  } else quote.remove();
+  const worst = (result.warnings || [])[0] || (result.problems || [])[0];
+  const sides = node.querySelector(".sides");
+  if (best) sides.append(side(best, "pro"));
+  if (worst) sides.append(side(worst, (result.warnings || []).length ? "con serious" : "con"));
+  if (!sides.childElementCount) sides.remove();
 
-  const body = node.querySelector(".more-body");
+  const body = node.querySelector(".more > .more-body");
+  if (levelName && result.level_reason) { // why the level, also for phones where hover doesn't work
+    const reason = document.createElement("p");
+    reason.className = "level-reason";
+    reason.textContent = result.level_reason;
+    body.append(heading(guessed ? `Why it's probably ${result.level}` : `Why it's ${result.level}`), reason);
+  }
   const bullets = document.createElement("ul");
   bullets.className = "points";
-  for (const point of result.summary || []) {
+  for (const point of info.about?.length ? [] : result.summary || []) { // a book's blurb is already on the card
     const li = document.createElement("li");
     if (point.at != null && type === "video") {
       const jump = document.createElement("a"); // a chapter: open the video at that minute
@@ -251,23 +377,123 @@ function card(result) {
     li.append(point.text);
     bullets.append(li);
   }
-  if (bullets.childElementCount) body.append(heading("What's in it"), bullets);
-  // Everything else people said, complaints included.
-  const others = [...rest.map((q) => ({ ...q, tone: "for" })), ...(result.more_quotes || [])];
-  if (others.length) {
-    const against = others.filter((q) => q.tone === "against").length;
-    const ul = document.createElement("ul");
-    ul.className = "said";
-    others.forEach((q) => ul.append(said(q, q.tone === "against" ? "warning" : "quote-item")));
-    body.append(heading(`What people said (${others.length}${against ? `, ${against} critical` : ""})`), ul);
-  }
+  // Say what the bullets are: the video's own chapters, or what you'll learn or see in it.
+  const chapters = (result.summary || []).some((p) => p.at != null) && type === "video";
+  const covers = chapters ? "Chapters you can jump to" : type === "video" ? "What you'll learn in this video" : "What it covers";
+  if (bullets.childElementCount) body.append(heading(covers), bullets);
+  // Every comment in one list, good and bad marked, with buttons to show only one side.
+  const key = (q) => `${q.url}\n${q.text}`;
+  const seen = new Set();
+  const comments = [
+    ...(result.warnings || []).map((q) => ({ ...q, tone: "against" })),
+    ...(result.problems || []).map((q) => ({ ...q, tone: "against" })),
+    ...rest.map((q) => ({ ...q, tone: "for" })),
+    ...(result.more_quotes || []),
+  ].filter((q) => !seen.has(key(q)) && seen.add(key(q)));
+  const problems = comments.filter((q) => q.tone === "against");
+  const talk = node.querySelector(".comments-more");
+  if (comments.length) {
+    const good = comments.length - problems.length;
+    const bits = [`See all ${comments.length} comment${comments.length === 1 ? "" : "s"}`];
+    if (good) bits.push(`${good} helpful`);
+    if (problems.length) bits.push(`${problems.length} critical`);
+    talk.querySelector("summary").textContent = bits.join(" · ");
+    talk.querySelector(".more-body").append(commentList(comments));
+  } else talk.remove();
   const more = node.querySelector(".more");
   if (!body.childElementCount) more.remove();
   else {
-    const comments = others.length ? `${others.length} more comment${others.length === 1 ? "" : "s"}` : "";
-    more.querySelector("summary").textContent = bullets.childElementCount ? (comments ? `Summary and ${comments}` : "Summary") : comments;
+    // Name what's inside: "What you'll learn, 2 problems and 3 more comments".
+    const parts = [];
+    if (bullets.childElementCount) parts.push("What you'll learn");
+    if (!parts.length) { // only the level's reason inside: the summary already says what it is
+      parts.push(`Why it's ${guessed ? "probably " : ""}${result.level}`);
+      body.querySelector("h3")?.remove();
+    }
+    const label = parts.length > 1 ? `${parts.slice(0, -1).join(", ")} and ${parts.at(-1)}` : parts[0];
+    more.querySelector("summary").textContent = label[0].toUpperCase() + label.slice(1);
   }
   return node;
+}
+
+// Good against bad among the YouTube comments we read: a two-colour bar, the counts, and what
+// the unhappy viewers said most (the first complaint), so the bad side is never hidden.
+function balance(after, result) {
+  const v = result.viewers;
+  if (!isVideo(result) || !v || !v.read || !(v.for || v.against)) return;
+  const box = document.createElement("div");
+  box.className = "balance";
+  const bar = document.createElement("span");
+  bar.className = "balance-bar";
+  bar.setAttribute("aria-hidden", "true");
+  const good = Math.round((100 * v.for) / (v.for + v.against));
+  bar.style.setProperty("--good", `${good}%`);
+  const text = document.createElement("span");
+  text.className = "balance-text";
+  const up = document.createElement("b");
+  up.className = "up";
+  up.textContent = `${v.for} helped`;
+  const down = document.createElement("b");
+  down.className = v.against ? "down" : "none";
+  down.textContent = `${v.against} had problems`;
+  text.append(up, " · ", down, ` · of ${v.read} comments read`);
+  box.append(bar, text);
+  after.after(box);
+}
+
+// A book's card: what readers think (rating, how many rated it, a plain verdict), who it suits,
+// and the start of its blurb. Shown on the card itself, not under Details.
+function bookLines(node, result, info, levelName) {
+  const anchor = node.querySelector(".meta");
+  const lines = [];
+  const rating = document.createElement("p");
+  rating.className = "rating";
+  if (info.rating != null && info.ratings) {
+    const stars = document.createElement("span");
+    stars.className = "stars";
+    stars.setAttribute("aria-hidden", "true");
+    stars.style.setProperty("--score", String(info.rating));
+    const n = new Intl.NumberFormat("en").format(info.ratings);
+    // Pieces, not one sentence: on a phone the line wraps between them, never mid-phrase.
+    const word = document.createElement("strong");
+    word.textContent = info.verdict;
+    const numbers = document.createElement("span");
+    numbers.textContent = `${info.rating.toFixed(1)} from ${n} rating${info.ratings === 1 ? "" : "s"} on ${info.rated_on}`;
+    rating.append(stars, word, numbers);
+    lines.push(rating);
+  } else if (result.info) {
+    rating.textContent = "No reader ratings yet";
+    lines.push(rating);
+  }
+  // How many readers marked it read: a sign of how many people use it, even when few rated it.
+  if (info.readers || info.want) {
+    const n = (x) => new Intl.NumberFormat("en").format(x);
+    const said = [info.readers ? `${n(info.readers)} ${info.readers === 1 ? "person has" : "people have"} read it` : "",
+                  info.want ? `${n(info.want)} want to read it` : ""].filter(Boolean).join(", ");
+    const count = document.createElement("span");
+    count.className = "readers";
+    const rated = info.rating != null && info.ratings;
+    if (!rated) rating.textContent = ""; // "read by 1,200 people" says more than "no ratings yet"
+    count.textContent = `${said} on Open Library`;
+    if (!lines.includes(rating)) lines.push(rating);
+    rating.append(count);
+  }
+  const who = { beginner: "beginners", intermediate: "people who know the basics", advanced: "experienced people" }[result.level];
+  const topics = (info.categories || []).slice(0, 2).join(", ");
+  const fit = [who ? `Good for ${who}` : "", topics ? `Topic: ${topics}` : ""].filter(Boolean);
+  if (fit.length) {
+    const line = document.createElement("p");
+    line.className = "fit";
+    line.textContent = fit.join(" · ");
+    lines.push(line);
+  }
+  if (info.about?.length) {
+    const about = document.createElement("p");
+    about.className = "blurb";
+    about.textContent = info.about.join(" ");
+    lines.push(about);
+  }
+  anchor.after(...lines);
 }
 
 function heading(text) {
@@ -315,7 +541,19 @@ function passes(result, on) {
   return !isVideo(result) || on.every((test) => test(result));
 }
 
+// The open tab and level go in the address, so a shared or reloaded link opens the same view.
+function syncUrl() {
+  const q = new URLSearchParams(location.search).get("q");
+  if (!q) return;
+  const params = new URLSearchParams({ q });
+  if (kind) params.set("type", kind);
+  if (level) params.set("level", level);
+  const next = `?${params}`;
+  if (next !== location.search) history.replaceState(history.state, "", next);
+}
+
 function render() {
+  syncUrl();
   const on = videoFilters();
   const shown = current.filter((r) => passes(r, on));
   list.replaceChildren(...shown.map(card));
@@ -390,7 +628,14 @@ clearButton.addEventListener("click", () => {
 // Each line of an NDJSON answer as an object, as soon as it arrives.
 async function* pagesOf(url) {
   const response = await fetch(url);
-  if (!response.ok) throw new Error(`The server answered ${response.status}.`);
+  if (!response.ok) {
+    // A busy server explains itself in plain words (too many new searches): show that as it is.
+    let detail = "";
+    try { detail = (await response.json()).detail; } catch {}
+    const error = new Error(typeof detail === "string" && detail ? detail : `The server answered ${response.status}.`);
+    error.plain = response.status === 429;
+    throw error;
+  }
   const reader = response.body.pipeThrough(new TextDecoderStream()).getReader();
   let buffer = "";
   for (;;) {
@@ -412,6 +657,8 @@ let searches = 0; // a newer search makes an older one still streaming stop draw
 
 async function search(query, push = true) {
   const mine = ++searches;
+  // Opening a link (or going back) restores its tab and level; a new search starts on All.
+  const asked = push ? new URLSearchParams() : new URLSearchParams(location.search);
   document.body.classList.add("searched");
   button.disabled = true;
   list.setAttribute("aria-busy", "true");
@@ -421,7 +668,7 @@ async function search(query, push = true) {
   panel.hidden = true;
   current = [];
   setStatus("");
-  const slow = setTimeout(() => setStatus("Reading Stack Exchange, Hacker News, forums, Reddit threads and curated lists…"), SLOW_MS);
+  const slow = setTimeout(() => showProgress([]), SLOW_MS);
   try {
     // The answer comes as one JSON page per line: first what the quick sources found, then the full list.
     let shown = false;
@@ -434,16 +681,21 @@ async function search(query, push = true) {
       fixedNote = fixed;
       current = page.results;
       if (!shown) { // a filter picked on the first results stays on when the full list arrives
-        level = "";
-        kind = "";
+        level = LEVELS.includes(asked.get("level")) ? asked.get("level") : "";
+        kind = TABS.some(([value]) => value === asked.get("type")) ? asked.get("type") : "";
         videoBox.querySelectorAll("input").forEach((box) => { box.checked = false; });
       }
-      showFilters(current);
+      // Filters and their level counts appear once, from the full list, so the numbers never jump.
+      if (page.final === false) panel.hidden = true;
+      else showFilters(current);
       render();
       empty.hidden = page.final === false || page.results.length > 0;
       if (page.final === false) {
-        setStatus(`${counted(page.results)}${fixed} so far. Still reading web pages…`);
+        setStatus("");
+        showProgress(page.results);
+        list.append(...skeletons().slice(0, 2)); // more is coming: grey rows at the end say so
       } else {
+        showProgress(null);
         list.removeAttribute("aria-busy");
         setStatus(page.results.length ? `${counted(page.results)}${fixed}, best match first.` : `Nothing found${fixed}.`);
         showNote(page.sources);
@@ -454,11 +706,12 @@ async function search(query, push = true) {
   } catch (error) {
     if (mine !== searches) return;
     clearTimeout(slow);
+    showProgress(null);
     if (!current.length) list.replaceChildren(); // keep the first results if only the full list failed
     const offline = error instanceof TypeError; // fetch throws TypeError when the server can't be reached
     setStatus(offline
       ? "Can't reach the Tutorial Finder server. Check your internet connection, or that the server is running, then search again."
-      : `Search failed. ${error.message} Search again in a minute.`);
+      : error.plain ? error.message : `Search failed. ${error.message} Search again in a minute.`);
     status.classList.add("error");
   } finally {
     if (mine === searches) {
@@ -480,6 +733,7 @@ form.addEventListener("submit", (event) => {
   hint.textContent = HINT;
   hint.classList.remove("error");
   input.blur(); // closes the phone keyboard so the results are visible
+  remember(query);
   search(query);
 });
 
@@ -501,11 +755,51 @@ matchMedia("(prefers-color-scheme: dark)").addEventListener("change", showTheme)
 showTheme();
 
 // The example searches under the box fill it in and run.
-document.querySelectorAll(".try").forEach((example) => {
+function runOnClick(example) {
   example.addEventListener("click", () => {
     input.value = example.textContent;
     form.requestSubmit();
   });
+}
+document.querySelectorAll(".try").forEach(runOnClick);
+
+// The person's last few searches, on this browser only, under the examples on the start page.
+const RECENT_KEY = "recent";
+const RECENT_MAX = 4;
+function recentSearches() {
+  try { return JSON.parse(localStorage.getItem(RECENT_KEY)) || []; } catch { return []; }
+}
+function remember(query) {
+  const q = query.trim();
+  const list = [q, ...recentSearches().filter((r) => r.toLowerCase() !== q.toLowerCase())].slice(0, RECENT_MAX);
+  try { localStorage.setItem(RECENT_KEY, JSON.stringify(list)); } catch { /* private mode */ }
+  showRecent();
+}
+function showRecent() {
+  const box = document.getElementById("recent");
+  const list = recentSearches();
+  box.hidden = !list.length;
+  const label = document.createElement("span");
+  label.className = "recent-label";
+  label.textContent = "Recent:";
+  box.replaceChildren(label, ...list.map((q) => {
+    const b = document.createElement("button");
+    b.type = "button";
+    b.className = "try";
+    b.textContent = q;
+    runOnClick(b);
+    return b;
+  }));
+}
+showRecent();
+
+// "/" jumps to the search box from anywhere on the page (unless typing in a field already).
+document.addEventListener("keydown", (event) => {
+  if (event.key !== "/" || event.ctrlKey || event.metaKey || event.altKey) return;
+  if (event.target.closest?.("input, textarea, select, [contenteditable]")) return;
+  event.preventDefault();
+  input.focus();
+  input.select();
 });
 
 window.addEventListener("popstate", (event) => {

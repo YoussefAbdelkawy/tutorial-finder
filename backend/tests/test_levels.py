@@ -18,6 +18,12 @@ from app.levels import detect_level
         ("How to fix a merge conflict", "unclear"),
         ("Rick Astley - Never Gonna Give You Up", "unclear"),
         ("", "unclear"),
+        # Seen live: a hairdressing career intro and a basic haircut tutorial were both called advanced.
+        ("Hairdresser Master Class | Episode 1", "unclear"),
+        ("Photography Masterclass for beginners", "beginner"),
+        ("How to advance your career as a barber", "unclear"),
+        ("Git in depth for beginners", "beginner"),
+        ("Advanced in-depth guide to Rust lifetimes", "advanced"),
     ],
 )
 def test_level_from_title(title, level):
@@ -121,3 +127,8 @@ def test_improve_words_mean_intermediate_only_when_no_level_is_stated():
     assert detect_level("Advanced Shading Techniques") == "advanced"
     assert detect_level("10 Beginner Mistakes in Python") == "beginner"
     assert detect_level("How to fix a merge conflict") == "unclear"
+
+
+def test_in_depth_and_masterclass_in_the_description_are_not_advanced():
+    summary = ["Here is a MasterClass series on a career in Cosmetology.", "We go in depth on a classic cut."]
+    assert detect_level("Hairdresser Master Class | Episode 1", summary=summary) == "unclear"

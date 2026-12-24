@@ -111,3 +111,7 @@ def test_fixes_joined_words_left_out_letters_and_lost_vowels(typed, fixed):
 @pytest.mark.parametrize("query", ["how to become a dj", "build a db in python", "learn cs basics", "fix a tv remote"])
 def test_short_abbreviations_keep_their_letters(query):
     assert fix_query(query) == query
+
+
+def test_a_joining_word_typed_onto_a_less_common_word_is_split():
+    assert fix_query("how toanimate in blender") == "how to animate in blender"

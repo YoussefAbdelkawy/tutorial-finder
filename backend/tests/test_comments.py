@@ -127,11 +127,11 @@ def test_people_who_say_it_worked_are_recommendations(text):
     assert viewer_vote(text) == "for"
 
 
-def test_a_long_story_is_quoted_from_where_it_says_it_worked():
+def test_a_long_story_is_quoted_whole():
     story = ("Hi Jeff, I recently went through a very intensive interview process for my dream job with four "
              "rounds and a take-home test, and I was so nervous. I used your script and got the job offer at 20% more!")
     quote = to_mentions("aaaaaaaaaaa", [thread("c1", story)])[0].text
-    assert quote.startswith("…") and "got the job offer" in quote[:120]
+    assert quote == story  # the page shows two lines and opens the rest on a tap
 
 
 @pytest.mark.parametrize(

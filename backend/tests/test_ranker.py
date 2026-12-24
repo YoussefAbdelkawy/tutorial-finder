@@ -3,7 +3,7 @@ from datetime import UTC, datetime
 import pytest
 
 from app.sources.base import Tier
-from app.ranker import MentionIn, VideoIn, age_factor, find_reuploads, is_own_site, rank, trust_boost
+from app.ranker import QUOTE_CHARS, MentionIn, VideoIn, age_factor, find_reuploads, is_own_site, rank, trust_boost
 
 NOW = datetime(2026, 12, 5, tzinfo=UTC)
 
@@ -115,19 +115,46 @@ def test_find_reuploads_keeps_most_mentioned():
 
 
 def test_why_line_quotes_and_sites():
-    mentions = [m("a", author="a", text="x" * 500, upvotes=3), m("a", author="b", upvotes=40, text="best intro ever"),
+    mentions = [m("a", author="a", text="x" * 900, upvotes=3), m("a", author="b", upvotes=40, text="best intro ever"),
                 m("a", author="c", site="stackoverflow.com", vote="none", text="see this"),
                 m("a", author="d", text="   ")]
     out = rank({"a": 0.9}, mentions, {}, now=NOW)[0]
     assert out.why == "Recommended by 4 people on 2 sites"
     assert out.sites == ["news.ycombinator.com", "stackoverflow.com"]
     assert len(out.quotes) == 2 and out.quotes[0]["text"] == "best intro ever"
-    assert len(out.quotes[1]["text"]) <= 223 and out.quotes[1]["text"].endswith("...")
+    assert len(out.quotes[1]["text"]) <= QUOTE_CHARS + 3 and out.quotes[1]["text"].endswith("...")
 
 
 def test_level_comes_from_title_and_mentions():
     videos = {"a": VideoIn("a", title="Python crash course for beginners")}
-    assert rank({"a": 0.9}, [m("a")], videos, now=NOW)[0].level == "beginner"
+    (r,) = rank({"a": 0.9}, [m("a")], videos, now=NOW)
+    assert r.level == "beginner" and r.details["level"] == "beginner"
+    assert r.details["level_reason"] == 'The title says "for beginners"'
+
+
+def test_a_guessed_level_says_so():
+    (r,) = rank({"a": 0.9}, [m("a")], {"a": VideoIn("a", title="Sourdough at home")}, now=NOW,
+                guessed_levels={"a": "beginner"})
+    assert r.details["level"] == "beginner" and r.details["level_basis"] == "guessed"
+    assert r.details["level_reason"].startswith("A guess by the local model")
+
+
+def test_the_creators_own_description_counts_once():
+    # Seen live: the description said "masterclass" and so did the search snippet (the same words), which
+    # counted as a person too and made a career intro "advanced".
+    snippet = "Here is an expert series on a career in Cosmetology"
+    videos = {"a": VideoIn("a", title="Hairdresser Episode 1", summary=[snippet])}
+    mentions = [m("a", tier=Tier.SEARCH, vote="none", source="youtubesearch", site="youtube.com", text=snippet)]
+    (r,) = rank({"a": 0.9}, mentions, videos, now=NOW)
+    assert r.level == "unclear"
+
+
+def test_a_search_snippet_is_the_description_when_there_is_none():
+    mentions = [m("book:x", tier=Tier.SEARCH, vote="none", source="resourcesearch", site="web search",
+                  text="An easy introduction for complete beginners"),
+                m("book:x", author="bob", text="perfect for beginners")]
+    (r,) = rank({"book:x": 0.9}, mentions, {}, now=NOW)
+    assert r.level == "beginner"
 
 
 def test_trust_boost_direction():
@@ -285,6 +312,7 @@ def test_viewer_counts_say_how_many_comments_were_read_and_list_every_complaint(
     more = r.details["more_quotes"]
     assert more[0]["tone"] == "against" and "didn't work" in more[0]["text"]  # ...but it isn't hidden either
     assert len(more) == 7  # 8 fans minus the 2 shown as quotes, plus the complaint, capped at MORE_QUOTES
+    assert [p["text"] for p in r.details["problems"]] == ["didn't work for me, too runny"]  # shown beside the praise
 
 
 def test_one_line_on_a_huge_list_counts_less_than_on_a_short_one():
@@ -332,3 +360,31 @@ def test_asked_level_reorders_and_a_guess_is_marked_as_one():
     by_id = {r.video_id: r for r in out}
     assert by_id["hard"].level == "advanced" and by_id["hard"].details["level_basis"] == "guessed"
     assert by_id["easy"].details["level_basis"] == "stated" and by_id["plain"].details["level_basis"] is None
+
+
+def test_confusing_is_a_problem_but_not_a_red_warning_while_didnt_work_is():
+    def viewer(i, text):
+        return m("v", author=f"p{i}", vote="against", tier=Tier.VIEWER, site="YouTube comments",
+                 source="youtube_comments", text=text)
+    mild = [viewer(1, "everything is true but also very confusing"), viewer(2, "a bit too fast and hard to follow")]
+    (r,) = rank({"v": 0.8}, mild, {"v": VideoIn("v", title="Lore")}, now=NOW, comments_read={"v": 100})
+    assert r.warnings == [] and len(r.details["problems"]) == 2  # shown calmly, not hidden
+    bad = [viewer(1, "this didn't work at all"), viewer(2, "outdated, the menu is gone now")]
+    (r,) = rank({"v": 0.8}, bad, {"v": VideoIn("v", title="Setup")}, now=NOW, comments_read={"v": 100})
+    assert len(r.warnings) == 2
+
+
+def test_outdated_said_of_something_else_is_not_a_warning():
+    from app.ranker import is_serious
+    assert not is_serious("Animation, modelling, etc will become like any other outdated skill")
+    assert is_serious("this is outdated, the menu moved")
+
+
+def test_one_course_under_two_addresses_is_one_card():
+    from app.ranker import find_reuploads
+    title = "Learn 3D Animation - The Ultimate Blender A-Z Guide"
+    videos = {i: VideoIn(i, title=title) for i in ("course:udemy.com/course/blendercourse",
+                                                    "course:udemy.com/course/ultimateblendercourse",
+                                                    "course:skillshare.com/en/classes/x")}
+    alias = find_reuploads(videos, {})
+    assert list(alias) == ["course:udemy.com/course/ultimateblendercourse"]

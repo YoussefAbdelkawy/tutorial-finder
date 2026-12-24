@@ -1,11 +1,16 @@
 # Tutorial Finder
 
-Find the YouTube tutorial that real people actually recommend for what you want to learn.
+Find the tutorials, books, courses and articles that real people actually recommend for what you want to learn.
 
-Type a question or a skill. The app searches communities where people recommend videos
-(Stack Exchange, Hacker News, forums, curated lists, articles), keeps the videos people
-vouch for, and ranks them by how well they match your question and how many trusted
-people and sites recommend them. Each result says why, and opens on YouTube.
+**Try it live: https://tutorial-finder-black.vercel.app**
+
+Type a question or a skill, on any topic. The app searches where people recommend things
+(Stack Exchange, Hacker News, forums, curated lists, articles, Reddit through web search, and
+the comments under YouTube videos), and ranks what it finds by how well it matches your
+question first and how many people vouch for it second. Each card says why: who recommended
+it, how many viewers said it worked against how many had problems, and the main complaint.
+Books show their author, year, reader ratings and how many people have read them.
+The first results appear within a few seconds and the list fills in as the rest arrives.
 
 ## Quick start (Windows, cmd)
 
@@ -90,6 +95,23 @@ Everything runs on free rules and local models by default. Claude mode is option
 - Works at phone width with no sideways scrolling.
 - Typos are fixed, and empty results suggest how to rephrase.
 
+## Put it online (Vercel + Neon, free)
+
+The repository deploys to Vercel as it is: `index.py` (root) hands Vercel the FastAPI app,
+`pyproject.toml` lists what to install (the PyTorch-free relevance model, which fits
+Vercel's 500 MB limit), and `backend/vercel_build.py` runs on each deploy to download the
+model and create the database tables.
+
+1. On vercel.com, **Add New > Project**, import `tutorial-finder`. Keep the root directory
+   as the repository root and the framework preset as detected (FastAPI).
+2. In the project, **Storage > Create Database > Neon** (free). It adds `DATABASE_URL`
+   for you; `postgres://` URLs are converted to the psycopg driver automatically.
+3. **Settings > Environment Variables**: add `YOUTUBE_API_KEY`, `SERPER_API_KEY` and/or
+   `TAVILY_API_KEY`, `GITHUB_TOKEN`, `STACKEXCHANGE_KEY` (optional), and
+   `RELEVANCE_ENGINE=onnx`.
+4. **Deployments > Redeploy** so the build sees the database and keys. Open the link and
+   search once for each demo query to warm the cache.
+
 ## Project layout
 
 ```
@@ -121,6 +143,9 @@ docs/              demo queries
 | [dev.to API](https://developers.forem.com/api) | Articles | Public API |
 | [Tavily](https://tavily.com) or [Serper](https://serper.dev) | Web search for articles and Reddit threads | API terms |
 | [YouTube Data API v3](https://developers.google.com/youtube/v3) | Video and playlist details | YouTube API Services Terms |
+| YouTube comments (YouTube Data API v3) | Viewers who say a video worked or didn't | YouTube API Services Terms |
+| [Open Library API](https://openlibrary.org/developers/api) | Book authors, years, descriptions, ratings, reader counts, covers | Public API, data CC0 |
+| [Google Books API](https://developers.google.com/books) (when enabled) | Book ratings and descriptions | Google APIs Terms |
 | [youtube-transcript-api](https://github.com/jdepoix/youtube-transcript-api) | Captions for the start time | MIT |
 | [sentence-transformers](https://www.sbert.net) all-MiniLM-L6-v2 | Relevance | Apache 2.0 |
 | [SymSpell (symspellpy)](https://github.com/mammothb/symspellpy) | Typo fixing | MIT |
@@ -200,7 +225,12 @@ python -m pip install -r requirements-ml.txt
 python -m app.relevance "blender donut" "Blender donut tutorial" "Easy donuts recipe"
 ```
 
-Without it, relevance falls back to keyword matching, which still works but
+No room for PyTorch (the public site on Vercel)? `requirements-onnx.txt` runs
+the same model with onnxruntime, about 60 MB instead of 700 MB. The app picks it
+by itself when sentence-transformers isn't installed. `python -m app.onnx_embedder`
+compares the two (needs both installed).
+
+Without either, relevance falls back to keyword matching, which still works but
 understands less (it can't tell that "undo a commit" and "git reset" are related).
 
 ### Claude mode (optional, off by default)

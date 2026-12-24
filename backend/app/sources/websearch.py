@@ -6,7 +6,8 @@ With neither key the source reports itself as not configured and is skipped.
 Steps:
   1. Search the web for the query plus "youtube tutorial", leaving out youtube.com
      itself (we want pages that recommend videos, not the videos).
-  2. Look for YouTube links in each result's snippet.
+  2. Look for YouTube links in each result's snippet. A result that is itself a
+     book, course or article page is a candidate of that kind.
   3. Download the top pages and look for links in their HTML. Reddit pages are not
      downloaded: their terms forbid scraping, so for Reddit we only use the snippet
      that the search service returns.
@@ -29,13 +30,14 @@ from app.topics import Topic
 from app.ownership import page_owners
 from app import shortlinks
 from app.named_books import isbn_titles, look_up, named_books
-from app.resources import classify, context_around, find_links
+from app.resources import classify, context_around, find_links, page_as_article
 from app.youtube_links import watch_url
 
 log = logging.getLogger(__name__)
 
 TAVILY_URL = "https://api.tavily.com/search"
 SERPER_URL = "https://google.serper.dev/search"
+SERPER_NUM = 10  # the only page size Serper accepts here
 # Tavily answers 432 (plan limit), 433 (pay-as-you-go limit) or 429 (rate limit) when we're out of credits.
 TAVILY_OUT_OF_CREDITS = {429, 432, 433}
 _tavily_out_of_credits = False  # once Tavily says so, use Serper (if there's a key) until the server restarts
@@ -235,6 +237,16 @@ class WebSearchSource(Source):
                             owners=owners.get(r["url"], []),
                         )
                     )
+            # The page itself as an article ("How to become a barber" on a careers site): a candidate,
+            # so the Articles tab has something for any topic, not only where pages link blog posts.
+            article = None if _matches(host, VOTED_HOSTS + SOCIAL_HOSTS + NO_DOWNLOAD_HOSTS) else page_as_article(r["url"])
+            if article is not None and article.id not in seen:
+                seen.add(article.id)
+                mentions.append(RawMention(
+                    video_id=article.id, source=self.name, site=host, tier=Tier.SEARCH, url=r["url"],
+                    text_snippet=f"[{r['title']}] {r['snippet']}"[:SNIPPET_CHARS],
+                    title=_page_title(r["title"]) or article.title,
+                ))
         # A book linked by its cover picture has no words: its ISBN names it.
         titled = {m.video_id for m in mentions if m.title}
         nameless = [m.video_id for m in mentions if not m.title and m.video_id not in titled]
@@ -244,34 +256,43 @@ class WebSearchSource(Source):
         log.info("websearch (%s): %d mentions from %d results", self.provider, len(mentions), len(results))
         return mentions
 
-    async def _search_web(self, q: str, youtube_only: bool = False, max_results: int = MAX_RESULTS) -> list[dict]:
+    async def _search_web(self, q: str, youtube_only: bool = False, max_results: int = MAX_RESULTS,
+                          only: tuple[str, ...] | None = None) -> list[dict]:
         """Run the search and return [{url, title, snippet}], the same shape for both services.
 
         youtube_only=True searches YouTube pages only (the videos themselves) instead of leaving them out.
         If Tavily is out of credits and there's a Serper key, this search and later ones go to Serper.
         """
         global _tavily_out_of_credits
+        provider = self.provider  # kept: calls running in parallel may flip the switch while this one waits
         try:
-            return await self._search_with(self.provider, q, youtube_only, max_results)
+            return await self._search_with(provider, q, youtube_only, max_results, only)
         except httpx.HTTPStatusError as error:
-            if (self.provider != "tavily" or error.response.status_code not in TAVILY_OUT_OF_CREDITS
+            if (provider != "tavily" or error.response.status_code not in TAVILY_OUT_OF_CREDITS
                     or not self.settings.serper_api_key):
                 raise
             log.warning("websearch: Tavily is out of credits (%d), switching to Serper", error.response.status_code)
             _tavily_out_of_credits = True
-            return await self._search_with("serper", q, youtube_only, max_results)
+            return await self._search_with("serper", q, youtube_only, max_results, only)
 
-    async def _search_with(self, provider: str | None, q: str, youtube_only: bool, max_results: int) -> list[dict]:
+    async def _search_with(self, provider: str | None, q: str, youtube_only: bool, max_results: int,
+                           only: tuple[str, ...] | None = None) -> list[dict]:
+        """only: search these sites alone (book and course shops); youtube_only is the same with youtube.com."""
+        only = tuple(SKIP_HOSTS) if youtube_only else only
         if provider == "tavily":
             # raw_content brings each page's text with the result, so a page too slow to download in
             # time (most of the best "resources" lists) is still read. Same 1 credit per search.
-            request = {"query": q, "max_results": max_results, "search_depth": "basic",
-                       "include_raw_content": "markdown"}
-            request["include_domains" if youtube_only else "exclude_domains"] = list(SKIP_HOSTS)
+            request = {"query": q, "max_results": max_results, "search_depth": "basic"}
+            if not only or youtube_only:
+                request["include_raw_content"] = "markdown"
+            request["include_domains" if only else "exclude_domains"] = list(only or SKIP_HOSTS)
             headers = {"Authorization": f"Bearer {self.settings.tavily_api_key}"}
             url = TAVILY_URL
         else:
-            request = {"q": f"{q} site:youtube.com" if youtube_only else q, "num": max_results}
+            sites = "site:youtube.com" if youtube_only else " OR ".join(f"site:{h}" for h in only or ())
+            # Serper answers 400 Bad Request to any num but 10 on this plan (seen live with 8, 15 and 20),
+            # so always ask for 10 and keep max_results of them below.
+            request = {"q": f"{q} {sites}".strip(), "num": SERPER_NUM}
             headers = {"X-API-KEY": self.settings.serper_api_key}
             url = SERPER_URL
 
@@ -284,8 +305,10 @@ class WebSearchSource(Source):
         if provider == "tavily":
             return [{"url": r.get("url", ""), "title": r.get("title", ""), "snippet": r.get("content", ""),
                      "raw": (r.get("raw_content") or "")[:MAX_PAGE_BYTES]} for r in data.get("results", [])]
-        return [{"url": r.get("link", ""), "title": r.get("title", ""), "snippet": r.get("snippet", "")}
-                for r in data.get("organic", [])]
+        # Shops' results can carry the reader rating Google shows under them (Goodreads, Amazon).
+        return [{"url": r.get("link", ""), "title": r.get("title", ""), "snippet": r.get("snippet", ""),
+                 **{k: r[k] for k in ("rating", "ratingCount") if k in r}}
+                for r in data.get("organic", [])][:max_results]
 
     async def _download_all(self, urls: list[str]) -> dict[str, str]:
         """Download pages in parallel and keep those that finish within PAGES_TOTAL_S; the rest are skipped."""

@@ -31,7 +31,7 @@ import httpx
 from sqlalchemy.orm import Session
 
 from app import comment_model
-from app.cache import cached_fetch
+from app.cache import cache_get, cache_put, cached_fetch
 from app.ranker import MentionIn
 from app.sources.base import Tier
 from app.youtube_meta import API, decode_text
@@ -157,7 +157,6 @@ def to_mentions(video_id: str, items: list[dict], channel_id: str | None = None,
             vote = model_votes.get(comment_id, "none")
         if vote == "none":
             continue
-        text = _around_outcome(text, vote)
         mentions.append(MentionIn(
             video_id=video_id, source=SOURCE, site=SITE, tier=Tier.VIEWER,
             url=f"https://www.youtube.com/watch?v={video_id}&lc={comment_id}",
@@ -251,6 +250,17 @@ async def viewer_mentions(
     return mentions
 
 
+# comment id -> the model's vote, for this server's lifetime (cleared when it grows too big).
+_judged: dict[str, str] = {}
+_JUDGED_MAX = 200_000
+
+
+def _remember(comment_id: str, vote: str) -> None:
+    if len(_judged) >= _JUDGED_MAX:
+        _judged.clear()
+    _judged[comment_id] = vote
+
+
 class _Unfinished(Exception):
     """The model ran out of time: use these votes, but don't save them."""
 
@@ -280,14 +290,26 @@ async def _model_votes(session: Session | None, pages: dict[str, list[dict]], em
     key = {"comments": hashlib.sha1("|".join(f"{v}/{c}" for v, c, _ in found).encode()).hexdigest(),
            "model": comment_model.MODEL_VERSION}
 
+    # What an earlier, unfinished run of the same comments got through: this run carries on from there,
+    # so a repeat search finishes the job instead of starting over against the same time limit.
+    partial_key = {**key, "partial": True}
+    if session is not None:
+        for cid, vote in (cache_get(session, MODEL_SOURCE, partial_key) or {}).items():
+            _judged.setdefault(cid, vote)
+
     async def run() -> dict:
         deadline = time.monotonic() + MODEL_BUDGET_S
-        votes, finished = await asyncio.to_thread(comment_model.classify_until, [t for *_, t in found],
+        # Comments judged earlier (e.g. while web search was still running) aren't judged again.
+        todo = [(v, c, t) for v, c, t in found if c not in _judged]
+        votes, finished = await asyncio.to_thread(comment_model.classify_until, [t for *_, t in todo],
                                                   embedder, deadline)
+        for (_, cid, _), vote in zip(todo, votes):
+            if vote is not None:  # None: not reached before the time limit
+                _remember(cid, vote)
         out: dict[str, dict[str, str]] = {}
-        for (video_id, cid, _), vote in zip(found, votes):
-            if vote != "none":
-                out.setdefault(video_id, {})[cid] = vote
+        for video_id, cid, _ in found:
+            if _judged.get(cid, "none") != "none":
+                out.setdefault(video_id, {})[cid] = _judged[cid]
         if not finished:
             raise _Unfinished(out)
         return {"votes": out}
@@ -297,6 +319,9 @@ async def _model_votes(session: Session | None, pages: dict[str, list[dict]], em
         return data["votes"]
     except _Unfinished as partial:
         log.info("comment model: time limit reached, %d videos judged in part", len(partial.votes))
+        if session is not None:
+            cache_put(session, MODEL_SOURCE, partial_key,
+                      {c: _judged[c] for _, c, _ in found if c in _judged}, CACHE_TTL_S)
         return partial.votes
     except Exception as error:  # noqa: BLE001 - the word rules still count
         log.warning("comment model skipped: %r", error)

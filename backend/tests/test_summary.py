@@ -120,3 +120,16 @@ def test_socials_and_channel_blurbs_are_not_what_a_video_teaches():
     texts = [b["text"] for b in summarize(description, "Diamond stencil")]
     assert not any(w in " ".join(texts).lower() for w in ("socials", "follow", "friendship", "teeth"))
     assert "See how layering vibrant colors creates a clean geometric design." in texts
+
+
+def test_channel_blurbs_are_not_what_the_video_teaches():
+    out = summarize("On this channel I post new baking videos every week. I'm a self-taught baker from Ohio. "
+                    "We mix, fold and shape a sourdough loaf. Don't forget to like and share the video!")
+    assert out == [{"text": "We mix, fold and shape a sourdough loaf.", "at": None}]
+
+
+def test_sentences_that_say_what_it_teaches_come_first():
+    out = summarize("This recipe has been in my family for years. "
+                    "You will learn how to laminate dough and shape croissants.")
+    assert out[0]["text"] == "You will learn how to laminate dough and shape croissants."
+    assert len(out) == 2  # the other sentence still fills the second bullet

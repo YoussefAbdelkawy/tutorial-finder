@@ -17,6 +17,7 @@ Steps:
 
 import asyncio
 import logging
+import re
 import time
 from collections.abc import Awaitable, Callable
 from dataclasses import asdict, dataclass, field
@@ -33,12 +34,15 @@ from app.repo_language import wrong_language_repos
 from app.levels import asked_level, guess_levels, mixed_title
 from app.models import Mention, MentionScore, Search, SearchMention, SearchResult, Video
 from app.pipeline.search import normalise, run_search
+from app.book_info import add_book_info, apply_info as apply_book_info, verdict
 from app.channel_about import channel_about
 from app.comments import viewer_mentions
 from app.quality import apply_quality, from_lecture_list
-from app.ranker import MentionIn, VideoIn, rank
-from app.relevance import Embedder, get_embedder, keyword_relevance, score_videos, video_text
+from app.ranker import MIN_RELEVANCE, MentionIn, VideoIn, rank
+from app.relevance import Embedder, get_embedder, keyword_relevance, score_videos, sense_scores, video_text
 from app.sources.base import RawMention, Source
+from app.sources.resourcesearch import subject_of
+from app.sources.text import core_words, query_words
 from app.transcripts import find_moments
 from app.votes import classify_vote
 from app.resources import is_resource_id, kind_of, resource_url
@@ -48,7 +52,95 @@ from app.youtube_meta import decode_text, fetch_metadata, is_watchable
 
 log = logging.getLogger(__name__)
 
-MAX_RESULTS = 30
+MAX_RESULTS = 40
+MIN_PER_KIND = 3  # each of books, courses, articles and repos keeps this many places, when found
+PER_KIND = {"book": 6, "course": 8, "article": 5}  # books and courses are what people miss most: a few more places
+
+
+def top_with_every_kind(ranked: list, limit: int = MAX_RESULTS, per_kind: int = MIN_PER_KIND) -> list:
+    """The best `limit` results, but a type that was found never disappears behind the cap.
+
+    Videos are the most plentiful, so 30 places could all go to videos and articles and the
+    Courses tab would say 0 though courses were found. Each other type keeps its best
+    `per_kind` (or fewer, if fewer were found); the lowest-ranked videos make room. Order is kept.
+    """
+    if len(ranked) <= limit:
+        return list(ranked)
+    kind = lambda r: kind_of(r.video_id)  # noqa: E731
+    reserved = []
+    for k in ("book", "course", "article", "repo"):
+        reserved += [r for r in ranked if kind(r) == k][:max(per_kind, PER_KIND.get(k, 0))]
+    keep = {id(r) for r in reserved}
+    for r in ranked:  # then the rest, best first, until the list is full
+        if len(keep) >= limit:
+            break
+        keep.add(id(r))
+    return [r for r in ranked if id(r) in keep]
+
+SENSE_VIDEOS = 8  # the best videos whose titles show which sense of the query is meant
+SENSE_MIN = 0.35  # a book or course less like those videos than this is about another sense of the word
+SENSE_ONE_WORD = 0.5  # a one-word subject ("claude") names many things: its books and courses must be clearly on topic
+
+
+CORE_WEIGHT = 0.9  # a resource on the subject itself ("RAG Techniques" for "how to build a rag app") counts nearly as much
+CORE_KINDS = frozenset({"book", "course", "repo", "article"})
+
+
+def add_core_relevance(query: str, relevance: dict[str, float], titles: dict[str, str | None], texts: dict[str, str],
+                       embedder) -> dict[str, float]:
+    """Score books, courses, repos and articles on the bare subject too, and keep the higher score.
+
+    "Knowledge Graphs for RAG" or a Coursera RAG course score low against "how to build a rag app"
+    because they don't say "build" or "app", yet they are exactly what someone building one reads.
+    Videos keep their full-query score: they are many, and the build words pick the right ones.
+    """
+    core = core_words(query)
+    if core == query_words(query):
+        return relevance
+    ids = [i for i in relevance if kind_of(i) in CORE_KINDS and i in texts]
+    if not ids:
+        return relevance
+    subject = " ".join(w for w in re.findall(r"[a-z0-9+#.]+", query.lower()) if w in core)
+    scores = score_videos(subject, [titles.get(i) for i in ids], [texts[i] for i in ids], embedder)
+    out = dict(relevance)
+    for i, s in zip(ids, scores):
+        out[i] = max(out[i], CORE_WEIGHT * s)
+    return out
+
+
+def drop_other_senses(relevance: dict[str, float], videos: dict[str, Video], texts: dict[str, str],
+                      embedder: Embedder | None | bool, query: str = "") -> dict[str, float]:
+    """Books and courses about another sense of the query's words get relevance 0.
+
+    "how to use claude": the videos are about Claude the AI, a library search also finds "Who was Claude
+    Monet?". The book names the word, so it scored as relevant; next to the videos' titles it is not.
+    Seen live, against Claude AI videos: Monet books 0.31 to 0.41, Claude books 0.41 to 0.60, Claude
+    courses 0.66 to 0.76; against watercolor videos, watercolor books 0.44 to 0.79. Scores alone overlap,
+    so when the subject is one word, which is where a library search finds other senses, the bar is higher.
+    """
+    good = [i for i in relevance if kind_of(i) == "video" and videos.get(i) is not None and videos[i].title
+            and relevance[i] >= MIN_RELEVANCE]
+    top = sorted(good, key=lambda i: -relevance[i])[:SENSE_VIDEOS]
+    checked = [i for i in relevance if kind_of(i) in ("book", "course") and relevance[i] > 0 and i in texts]
+    try:
+        scores = sense_scores([videos[i].title for i in top], [texts[i] for i in checked], embedder)
+    except Exception as error:  # noqa: BLE001 - without the check the list is the same as before
+        log.warning("sense check skipped: %r", error)
+        return relevance
+    if scores is None:
+        return relevance
+    one_word = len(subject_of(query).split()) == 1 or len(core_words(query)) == 1  # "build a rag app" is about "rag"
+    bar = SENSE_ONE_WORD if one_word else SENSE_MIN
+    out = dict(relevance)
+    for i, score in zip(checked, scores):
+        title = videos[i].title if videos.get(i) is not None else None
+        keep = score >= bar
+        log.info("sense %.2f %s %s", score, "keep" if keep else "drop", (title or i)[:80])
+        if not keep:
+            out[i] = 0.0
+    return out
+
+
 COMMENT_CANDIDATES = 20  # read the comments of this many best matches (1 YouTube quota unit each)
 TRANSCRIPT_CANDIDATES = 5  # look inside the captions of this many best matches (fetched in parallel)
 
@@ -74,6 +166,11 @@ def _aware(when: datetime | None) -> datetime | None:
     if when is not None and when.tzinfo is None:  # SQLite drops the timezone
         return when.replace(tzinfo=UTC)
     return when
+
+
+def is_saved(session: Session, query: str, settings: Settings) -> bool:
+    """True if this query was searched recently, so asking again costs nothing."""
+    return _recent_search(session, normalise(query.strip()), timedelta(seconds=settings.cache_ttl_seconds)) is not None
 
 
 def _recent_search(session: Session, query_fixed: str, max_age: timedelta) -> Search | None:
@@ -122,9 +219,11 @@ def _card(row: SearchResult, video: Video | None) -> dict:
     published = _aware(video.published_at) if video else None
     start = f"?t={row.jump_to_s}" if row.jump_to_s and kind_of(row.video_id) == "video" else ""  # youtu.be/ID?t=90
     url = resource_url(row.video_id) if is_resource_id(row.video_id) else watch_url(row.video_id) + start
-    level = (video.level if video else None) or "unclear"
-    # A level an earlier search found stays on the video (see the save below); it was stated there.
-    level_basis = (row.details or {}).get("level_basis") or ("stated" if level != "unclear" else None)
+    details = row.details or {}
+    # This search's level (guesses live only here), else one an earlier search found stated (saved below).
+    found = details.get("level") if details.get("level") != "unclear" else None
+    level = found or (video.level if video else None) or "unclear"
+    level_basis = details.get("level_basis") if found else ("stated" if level != "unclear" else None)
     return {
         "rank": row.rank,
         "video_id": row.video_id,
@@ -152,9 +251,12 @@ def _card(row: SearchResult, video: Video | None) -> dict:
         "quotes": row.quotes,
         "warnings": row.warnings,
         "jump_to_s": row.jump_to_s,
+        "level_reason": details.get("level_reason") if found else None,  # 'The title says "for beginners"': why it has this level
         "level_basis": level_basis,  # "stated" (title, description, people) or "guessed"
         "viewers": (row.details or {}).get("viewers"),  # {"for", "against", "read"}: the comment sample behind "why"
+        "problems": details.get("problems", []),  # what the people who had problems said, both sides shown
         "more_quotes": (row.details or {}).get("more_quotes", []),  # each with "tone": for / against
+        "info": video.info if video else None,  # books: authors, year, pages, rating, ratings, verdict
     }
 
 
@@ -205,6 +307,14 @@ async def find_videos(
         timings[step] = round(now - clock, 2)
         clock = now
 
+    async def timed(step: str, work: Awaitable):
+        """Run one of the parallel parts, noting how long it took (shown in the search's timings log)."""
+        started = time.perf_counter()
+        try:
+            return await work
+        finally:
+            timings[step] = round(time.perf_counter() - started, 2)
+
     preview: asyncio.Future | None = None
 
     def early(raw: list[RawMention]) -> None:
@@ -215,8 +325,10 @@ async def find_videos(
     outcome = await run_search(session, query, client=client, settings=settings, sources=sources,
                                on_early=early if on_preview is not None else None)
     lap("sources")
+    early_comments = None
     if preview is not None:
-        await preview  # usually long done; its YouTube details are now saved, so the next step reuses them
+        # Usually long done; its YouTube details are now saved, so the next step reuses them.
+        early_comments = await preview
     search = session.get(Search, outcome.search_id)
     mentions = list(session.scalars(
         select(Mention).join(SearchMention, SearchMention.mention_id == Mention.id)
@@ -246,24 +358,32 @@ async def find_videos(
             vote=verdict, reason=reason, model=model,
         ))
 
+    lap("votes")
     snippets: dict[str, list[str]] = {}
     for m in mentions:
         snippets.setdefault(m.video_id, []).append(m.text_snippet or "")
     texts = [video_text(videos[i].title, videos[i].channel, snippets[i]) for i in ids]
     relevance = dict(zip(ids, score_videos(query_fixed, [videos[i].title for i in ids], texts, embedder)))
+    relevance = add_core_relevance(query_fixed, relevance, {i: videos[i].title for i in ids}, dict(zip(ids, texts)),
+                                   embedder)
     meta = {i: (videos[i].title, videos[i].channel) for i in ids}
     urls: dict[str, list[str]] = {}
     for m in mentions:
         urls.setdefault(m.video_id, []).append(m.url or "")
     lecture_ids = {i for i in ids if from_lecture_list(urls.get(i, []))}
     relevance = apply_quality(query_fixed, apply_build_intent(query_fixed, relevance, meta), meta, lecture_ids)
+    relevance = drop_other_senses(relevance, videos, dict(zip(ids, texts)), embedder, query_fixed)
 
     lap("relevance")
 
     # What viewers say in the comments of the best matches (the only signal most everyday topics have),
     # and, at the same time, the moment in the captions of the best matches nobody linked a time for.
     # Both wait on YouTube, so running them together costs the slower one instead of the sum.
-    best = sorted((i for i in ids if kind_of(i) == "video" and videos[i].status == "ok"), key=lambda i: -relevance.get(i, 0))
+    # Videos below the relevance cut are dropped by the ranking anyway: reading their comments is wasted time.
+    best = sorted((i for i in ids if kind_of(i) == "video" and videos[i].status == "ok"
+                   and relevance.get(i, 0) >= MIN_RELEVANCE), key=lambda i: -relevance.get(i, 0))
+    if early_comments is not None:
+        await early_comments  # comments the preview started reading: now saved, so the call below reuses them
     comments_read: dict[str, int] = {}
     comments_task = viewer_mentions(session, client, settings.youtube_api_key, best[:COMMENT_CANDIDATES],
                                     {i: videos[i].channel_id for i in best[:COMMENT_CANDIDATES]}, comments_read,
@@ -277,17 +397,16 @@ async def find_videos(
     # Repos in another programming language than the search names ("python" search, JavaScript repo).
     language_task = wrong_language_repos(session, client, settings.github_token, query_fixed,
                                          [i for i in ids if kind_of(i) == "repo" and relevance.get(i, 0) > 0])
-    viewers, moments, about, wrong_language = await asyncio.gather(comments_task, captions_task, about_task,
-                                                                   language_task)
+    # Book details wait on Google Books / Open Library, so they run alongside the comments too.
+    books_task = _book_details(session, client, settings, videos, relevance, search, snippets)
+    viewers, moments, about, wrong_language, _ = await asyncio.gather(
+        timed("·comments", comments_task), timed("·captions", captions_task), timed("·channels", about_task),
+        timed("·repo_languages", language_task), timed("·books", books_task))
     for item_id in wrong_language:
         relevance[item_id] = 0.0
     lap("comments_and_captions")
 
-    # Where nothing states a level, the model's guess from the title and summary (levels.py rule 2).
-    model = get_embedder() if embedder is True else embedder
-    level_texts = {i: ". ".join([videos[i].title or ""] + [b.get("text", "") for b in (videos[i].summary or [])])
-                   for i in ids if videos[i].title and relevance.get(i, 0) > 0 and not mixed_title(videos[i].title)}
-    guessed = await asyncio.to_thread(guess_levels, level_texts, model) if model is not None else {}
+    guessed = await _guess_levels(videos, ids, relevance, embedder)
 
     ranked = rank(
         relevance,
@@ -303,11 +422,25 @@ async def find_videos(
         comments_read=comments_read,
         asked=asked_level(query_fixed),
         guessed_levels=guessed,
-    )[:MAX_RESULTS]
+    )
+    shown = {r.video_id for r in ranked}
+    for i, rel in relevance.items():  # why a book, course or repo that was found isn't on the list
+        if kind_of(i) in ("book", "course", "repo") and i not in shown and rel > 0:
+            log.info("not ranked %.2f %s %s", rel, i, (videos[i].title or "")[:60] if i in videos else "")
+    ranked = top_with_every_kind(ranked)
     for r in ranked:
         if not r.jump_to_s and r.video_id in moments:
             r.jump_to_s = moments[r.video_id]  # nobody linked a time: the moment found in the captions
     lap("scoring")
+
+    # The same book from two shops is one card: if only the copy that was merged away got its details
+    # (author, rating, blurb), the card shows them anyway.
+    for r in ranked:
+        kept = videos.get(r.video_id)
+        if kept is not None and not kept.info and kind_of(r.video_id) == "book":
+            donor = next((videos[i] for i in r.merged_ids if i in videos and videos[i].info), None)
+            if donor is not None:
+                apply_book_info(kept, donor.info)
 
     session.execute(delete(SearchResult).where(SearchResult.search_id == search.id))
     for position, r in enumerate(ranked, start=1):
@@ -329,6 +462,17 @@ async def find_videos(
     return page
 
 
+async def _guess_levels(videos: dict[str, Video], ids: list[str], relevance: dict[str, float],
+                        embedder: Embedder | None | bool) -> dict[str, str]:
+    """Where nothing states a level, the model's guess from the title and summary (levels.py rule 2)."""
+    model = await asyncio.to_thread(get_embedder) if embedder is True else embedder
+    if model is None:
+        return {}
+    texts = {i: ". ".join([videos[i].title or ""] + [b.get("text", "") for b in (videos[i].summary or [])])
+             for i in ids if videos[i].title and relevance.get(i, 0) > 0 and not mixed_title(videos[i].title)}
+    return await asyncio.to_thread(guess_levels, texts, model)
+
+
 async def _send_preview(
     on_preview: Callable[[ResultsPage], Awaitable[None]],
     session: Session,
@@ -339,8 +483,12 @@ async def _send_preview(
     raw: list[RawMention],
     embedder: Embedder | None | bool,
     country: str | None,
-) -> None:
-    """Rank the mentions found so far and hand them to on_preview. Never breaks the real search."""
+) -> asyncio.Future | None:
+    """Rank the mentions found so far and hand them to on_preview. Never breaks the real search.
+
+    Returns the reading of the best matches' comments, started here so it runs while web search is
+    still going; the full search waits for it and then finds those pages and votes already saved.
+    """
     start = time.perf_counter()
     try:
         topic = load_topics().detect(query_fixed)
@@ -364,10 +512,16 @@ async def _send_preview(
         texts = [video_text(videos[i].title, videos[i].channel, snippets[i]) for i in ids]
         # In a thread: the model works while web search keeps downloading pages.
         scores = await asyncio.to_thread(score_videos, query_fixed, [videos[i].title for i in ids], texts, embedder)
+        scores = await asyncio.to_thread(add_core_relevance, query_fixed, dict(zip(ids, scores)),
+                                         {i: videos[i].title for i in ids}, dict(zip(ids, texts)), embedder)
         meta = {i: (videos[i].title, videos[i].channel) for i in ids}
         lecture_ids = {i for i in ids if from_lecture_list(urls.get(i, []))}
-        relevance = apply_quality(query_fixed, apply_build_intent(query_fixed, dict(zip(ids, scores)), meta), meta,
+        relevance = apply_quality(query_fixed, apply_build_intent(query_fixed, scores, meta), meta,
                                   lecture_ids)
+        relevance = await asyncio.to_thread(drop_other_senses, relevance, videos, dict(zip(ids, texts)), embedder,
+                                              query_fixed)
+        # The same level guesses as the full list, so the levels don't jump from 0 to their counts later.
+        guessed = await _guess_levels(videos, ids, relevance, embedder)
         ranked = rank(
             relevance,
             [MentionIn(video_id=m.video_id, source=m.source, site=m.site, tier=m.tier, url=m.url,
@@ -379,7 +533,9 @@ async def _send_preview(
              for i, v in videos.items()},
             changes_fast=_changes_fast(topic.name),
             asked=asked_level(query_fixed),
-        )[:MAX_RESULTS]
+            guessed_levels=guessed,
+        )
+        ranked = top_with_every_kind(ranked)
         cards = []
         for position, r in enumerate(ranked, start=1):
             video = videos[r.video_id]
@@ -387,17 +543,26 @@ async def _send_preview(
                 continue
             row = SearchResult(video_id=r.video_id, rank=position, score=r.score, relevance=r.relevance,
                                trust=r.trust, recommenders=r.recommenders, sites=r.sites, why=r.why, quotes=r.quotes,
-                               warnings=r.warnings, jump_to_s=r.jump_to_s if kind_of(r.video_id) == "video" else None)
+                               warnings=r.warnings, jump_to_s=r.jump_to_s if kind_of(r.video_id) == "video" else None,
+                               details=r.details)
             card = _card(row, video)
-            if video.level is None or r.level != "unclear":
-                card["level"] = r.level
+            if r.level != "unclear" or video.level is None:
+                card["level"] = r.level  # stated or guessed, as the full list decides it
             cards.append(card)
         page = ResultsPage(0, query, query_fixed, topic.name, False, cards, [], final=False,
                            asked_level=asked_level(query_fixed),
                            timings={"preview": round(time.perf_counter() - start, 2)})
         await on_preview(page)
+        best = sorted((i for i in ids if kind_of(i) == "video" and videos[i].status == "ok" and videos[i].title),
+                      key=lambda i: -relevance.get(i, 0))[:COMMENT_CANDIDATES]
+        if settings.youtube_api_key and best:
+            model = await asyncio.to_thread(get_embedder) if embedder is True else embedder
+            return asyncio.ensure_future(viewer_mentions(
+                session, client, settings.youtube_api_key, best, {i: videos[i].channel_id for i in best},
+                embedder=model))
     except Exception as error:  # noqa: BLE001 - the full results still come
         log.warning("preview skipped: %r", error)
+    return None
 
 
 async def _no_moments() -> dict[str, int]:
@@ -426,3 +591,38 @@ async def _video_rows(
             session.add(rows[i])
         session.flush()
     return rows
+
+
+async def _book_details(session: Session, client: httpx.AsyncClient, settings: Settings, videos: dict[str, Video],
+                        relevance: dict[str, float], search: Search, snippets: dict[str, list[str]] | None = None) -> None:
+    """Author, year, blurb and reader rating for the books that match best (the ones that will be shown)."""
+    order = sorted((i for i in videos if kind_of(i) == "book" and relevance.get(i, 0) > 0), key=lambda i: -relevance[i])
+    try:
+        await add_book_info(session, client, videos, settings.google_books_key or settings.youtube_api_key, order)
+    except Exception as error:  # noqa: BLE001 - a book card without its details is still a result
+        log.warning("search %s: book details skipped: %s", search.id, type(error).__name__)
+    for i in order:
+        add_shop_rating(videos[i], (snippets or {}).get(i, []))
+
+
+_SHOP_RATING = re.compile(r"\[rated (\d(?:\.\d+)?) from (\d+) ratings\]")
+
+
+def add_shop_rating(row: Video, snippets: list[str]) -> None:
+    """The reader rating the shop's search result showed (Goodreads, Amazon), for a book the libraries don't rate.
+
+    New books ("Mastering Claude AI") are rarely on Open Library, so without this their card has no numbers.
+    """
+    info = dict(row.info or {})
+    if info.get("rating") is not None and info.get("ratings"):
+        return
+    for snippet in snippets:
+        found = _SHOP_RATING.search(snippet or "")
+        if not found:
+            continue
+        rating, count = round(float(found.group(1)), 1), int(found.group(2))
+        shop = ("Goodreads" if "goodreads.com" in row.video_id else "Amazon" if "amazon.com" in row.video_id
+                else "Google Books" if "books.google.com" in row.video_id else "the shop")
+        info.update(rating=rating, ratings=count, rated_on=shop, verdict=verdict(rating, count))
+        row.info = info
+        return
