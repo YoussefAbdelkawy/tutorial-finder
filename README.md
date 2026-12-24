@@ -129,6 +129,7 @@ backend/
   migrations/      Alembic database migrations
   tests/           offline tests with saved fixtures
 frontend/          the search page (plain HTML, CSS and JS)
+extension/         the Chrome extension (plain JS, no build step)
 docs/              demo queries
 ```
 
@@ -161,8 +162,16 @@ Reddit is reached only through web search results, never scraped.
   "Not enough recommendations yet".
 - Reddit's own API isn't used yet (access wasn't approved in time).
 - Votes and levels use keyword rules unless Claude mode is on, so sarcasm can fool them.
-- Next: more non-tech communities, saving results per user, and a browser extension
-  that shows the why line next to YouTube's own results.
+- Next: more non-tech communities and saving results per user.
+
+### Browser extension (in `extension/`)
+
+A small Chrome/Edge extension (Manifest V3, plain JavaScript) that shows the why line under a video's
+title on YouTube: "Recommended by N people on M sites", a "Warning: ..." line when people warned against
+it, and the best quote on hover. It asks `GET /api/why` (saved results only, no new searches) with just
+the video ids, without cookies. Videos the site has not seen get nothing. Load it with Developer mode >
+Load unpacked; steps and privacy notes are in [extension/README.md](extension/README.md) and
+[extension/PRIVACY.md](extension/PRIVACY.md). It is not on the Chrome Web Store.
 
 ## Developer notes
 

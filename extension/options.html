@@ -1,0 +1,25 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <title>Tutorial Finder extension</title>
+  <style>
+    body { font: 14px system-ui, sans-serif; margin: 16px; min-width: 340px; }
+    label { display: block; font-weight: 600; margin-bottom: 6px; }
+    input { width: 100%; box-sizing: border-box; padding: 6px 8px; }
+    button { margin-top: 10px; padding: 6px 14px; }
+    #status { margin-top: 8px; min-height: 1.2em; }
+    p { color: #5b6472; }
+  </style>
+</head>
+<body>
+  <label for="site">Tutorial Finder site</label>
+  <input id="site" type="url" placeholder="https://tutorial-finder-black.vercel.app" autocomplete="off">
+  <p>Only https addresses. The extension sends this site the ids of the videos on the page, nothing else.</p>
+  <button id="save" type="button">Save</button>
+  <button id="reset" type="button">Use the default</button>
+  <div id="status" role="status"></div>
+  <script src="lib.js"></script>
+  <script src="options.js"></script>
+</body>
+</html>
